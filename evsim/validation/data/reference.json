@@ -1,0 +1,159 @@
+{
+ "_note": "公開データの基準値（2026-12-09 取得）。D2 の自動照合 tools/refcheck.mjs が使う。tol は許容幅（相対）。値の出典は sources を参照",
+ "sources": {
+  "anl": "米アルゴンヌ国立研究所 Downloadable Dynamometer Database（D3）2020 Tesla Model 3 Long Range AWD、試験まとめ 2020_Tesla_Model_3_TestSummary__20211112.xlsx（https://www.anl.gov/taps/d3-2020-tesla-model-3）。HV 電池の電力量（Wh/mi）を Wh/km に換算。試験重量 4250 lb（1928 kg）、試験室 約22〜25℃、空調オフ",
+  "epa": "米EPA Test Car List Data（https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy）の Target Coef A/B/C（走行抵抗 F[lbf]=A+B·v+C·v²、v[mph]）",
+  "maker": "メーカー公表値（README の車両ライブラリの出典）。「未確認」は第三者サイトの値"
+ },
+ "cycle": [
+  {
+   "cls": "m3awd",
+   "cycle": "udds",
+   "whkm": 107.4,
+   "range": [
+    103.6,
+    112.4
+   ],
+   "tol": 0.1,
+   "src": "anl",
+   "note": "暖機後の UDDS 13回の平均（172.9 Wh/mi）。冷間始動の1回目は除外"
+  },
+  {
+   "cls": "m3awd",
+   "cycle": "hwfet",
+   "whkm": 114.3,
+   "range": [
+    111.5,
+    118.3
+   ],
+   "tol": 0.1,
+   "src": "anl",
+   "note": "HWY 15回の平均（183.9 Wh/mi）"
+  },
+  {
+   "cls": "m3awd",
+   "cycle": "us06",
+   "whkm": 152.4,
+   "range": [
+    148.0,
+    157.2
+   ],
+   "tol": 0.1,
+   "src": "anl",
+   "note": "US06 7回の平均（245.3 Wh/mi）"
+  },
+  {
+   "cls": "m3awd",
+   "cycle": "wltc",
+   "whkm": 126.8,
+   "range": [
+    126.8,
+    126.8
+   ],
+   "tol": 0.1,
+   "src": "anl",
+   "note": "WLTP 4フェーズ1回（2942 Wh／14.42 mi）。フェーズ別 Wh/mi：183.5・169.1・184.8・248.3"
+  }
+ ],
+ "cycleCond": {
+  "massKg": 1928,
+  "auxKw": 0.37,
+  "note": "試験重量と、DC-DC の入力から見た補機電力（UDDS・HWY で約0.37 kW、試験計測機器の分を含む可能性あり）",
+  "roadload": {
+   "A": 38.71,
+   "B": 0.0305,
+   "C": 0.015,
+   "note": "D3 の試験車と同じ 2020 Model 3 Long Range AWD の EPA 目標係数（台上試験はこの値に合わせて行う）"
+  }
+ },
+ "roadload": [
+  {
+   "cls": "m3",
+   "name": "2024 Model 3 RWD",
+   "A": 27.02,
+   "B": 0.2873,
+   "C": 0.0122,
+   "etw_lb": 4250,
+   "src": "epa"
+  },
+  {
+   "cls": "m3awd",
+   "name": "2024 Model 3 Long Range AWD",
+   "A": 30.98,
+   "B": 0.1596,
+   "C": 0.0141,
+   "etw_lb": 4250,
+   "src": "epa"
+  },
+  {
+   "cls": "m3awd",
+   "name": "2020 Model 3 Long Range AWD（D3 の試験車と同年式）",
+   "A": 38.71,
+   "B": 0.0305,
+   "C": 0.015,
+   "etw_lb": 4250,
+   "src": "epa",
+   "only": "info"
+  },
+  {
+   "cls": "i5n",
+   "name": "2025 IONIQ 5 N",
+   "A": 44.31,
+   "B": 0.2537,
+   "C": 0.02423,
+   "etw_lb": 5250,
+   "src": "epa"
+  }
+ ],
+ "roadloadTol": 0.15,
+ "accel": [
+  {
+   "cls": "m3",
+   "t100": 6.1,
+   "tol": 0.1,
+   "src": "maker"
+  },
+  {
+   "cls": "m3awd",
+   "t100": 4.4,
+   "tol": 0.1,
+   "src": "maker",
+   "note": "未確認"
+  },
+  {
+   "cls": "i5n",
+   "t100": 3.5,
+   "tol": 0.1,
+   "src": "maker"
+  },
+  {
+   "cls": "atto3",
+   "t100": 7.3,
+   "tol": 0.1,
+   "src": "maker",
+   "note": "未確認"
+  }
+ ],
+ "lap": [
+  {
+   "cls": "gt3",
+   "course": "oka_lim",
+   "range": [
+    89.9,
+    91.7
+   ],
+   "src": "参考：スーパー耐久 2024 第6戦 岡山 ST-X（FIA GT3、共通タイヤ）予選。Bドライバー最速 約1分29秒97・Aドライバー最速 約1分31秒60（110%基準タイムから逆算）、A＋B 最速 3分00秒534（auto sport web 正式結果）",
+   "only": "info"
+  },
+  {
+   "cls": "gt3",
+   "course": "oka_lim",
+   "range": [
+    83,
+    89
+   ],
+   "src": "参考：SUPER GT GT300 の岡山の予選タイム（2024年第1戦：Q1 B組トップ 1分25秒985、Q2 2位 1分26秒280・ポールとの差0.067秒＝ポール約1分26秒2、auto sport web）。GT300 は GT3 と同一ではない（専用タイヤ・性能調整）",
+   "only": "info"
+  }
+ ]
+}

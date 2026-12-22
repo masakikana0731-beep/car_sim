@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVレイアウト×実コース走行シム</title>
+<meta name="claude:search" content="EVの部品配置を3Dで検討し、その車を実在のサーキットや峠道の形状で走らせて比べるシミュレーター。バッテリーや駆動ユニットを動かすと、重心・慣性と15自由度の車両運動が変わり、ラップタイム・横G・ロール・電力量・回生量・タイヤとの干渉が比較基準の車との差つきで出る。半透明の比較車が同時に走り、速度とペダルと時間差のロガーを表示する。パッケージング検討ツール、車両運動シミュレーター、ラップシミュレーター。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 設計室のパッケージング検討ツール。静かで正確、判断に効く数字だけを強く。
+   IDEA: 車両座標系の三面図を手に持って回す感覚。部品ブロックを置くと即座に干渉と運動性能が返ってくる。
+   PICTURE: 中央の3Dビュー。半透明ボディ、色分けした部品、CGマーカー、タイヤ操舵包絡、干渉の赤。
+   COLOUR and TYPE: 白黒＋ミント#b8f5d0一色。干渉は赤、警告は橙だけ。Space Grotesk の数字、Inter/Noto Sans JP の本文。
+   LAYOUT: 左に部品ライブラリと一覧、中央に3D、右に解析タブ。900px以下は3D→解析→部品の縦積み。 */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#101110);--ink:light-dark(#111111,#ececea);--mute:light-dark(#686868,#9b9c9a);
+ --line:light-dark(#e4e4e2,#2a2b2a);--panel:light-dark(#f7f7f6,#161716);--scene:light-dark(#f1f2f1,#1a1b1a);
+ --mint:#b8f5d0;--mintInk:light-dark(#0b5c34,#b8f5d0);--err:#e5484d;--warn:#e9951c;--okc:light-dark(#1f8a55,#6fd8a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Noto Sans JP",system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+.num,.big{font-family:"Space Grotesk",Inter,sans-serif;font-variant-numeric:tabular-nums}
+header.top{height:56px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+.brand{flex:none;font:700 18px/1 "Space Grotesk","Noto Sans JP",sans-serif;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.brand i{width:14px;height:14px;background:var(--mint);border:2px solid var(--ink);display:inline-block}
+.tb{display:flex;gap:6px;align-items:center;flex:none}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.seg button{border:0;background:none;padding:0 10px;height:34px;cursor:pointer;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line)}
+.clsSel{width:auto;height:34px;flex:none;max-width:170px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;height:34px;padding:0 11px;cursor:pointer;white-space:nowrap;flex:none}
+.btn:hover,.seg button:hover:not(.on){background:var(--panel)}
+.btn.pri{background:var(--mint);color:#0d2a1b;border-color:transparent;font-weight:600}
+.btn:disabled{opacity:.4;cursor:default}
+.chk{display:flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer;flex:none;font-size:13px}
+.sep{width:1px;height:26px;background:var(--line);flex:none}
+.sum{margin-left:auto;display:flex;gap:6px;flex:none}
+.pill{border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap;border:1px solid var(--line)}
+.pill.e{background:var(--err);color:#fff;border-color:var(--err)}.pill.w{background:var(--warn);color:#1b1100;border-color:var(--warn)}.pill.o{background:var(--mint);color:#0d2a1b;border-color:transparent}
+main.app{height:calc(100% - 56px);display:grid;grid-template-columns:250px minmax(0,1fr) 360px}
+aside{overflow:auto;background:var(--panel);scrollbar-width:thin}
+aside.left{border-right:1px solid var(--line);padding:12px}
+aside.right{border-left:1px solid var(--line);display:flex;flex-direction:column}
+h3{font:600 12px/1.3 Inter,"Noto Sans JP",sans-serif;color:var(--mute);margin:14px 0 8px}
+h3:first-child{margin-top:2px}
+.lib{display:grid;gap:4px}
+.lib button{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;cursor:pointer;min-height:40px}
+.lib button:hover{border-color:var(--ink)}
+.lib small,.list small{color:var(--mute);font-size:11.5px;display:block;line-height:1.3}
+.sw{width:12px;height:12px;border-radius:3px;flex:none}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+.list li{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 8px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.list li:hover{background:var(--bg)}
+.list li.sel{border-color:var(--ink);background:var(--bg)}
+.list li .nm{flex:1}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--okc);flex:none}.dot.e{background:var(--err)}.dot.w{background:var(--warn)}
+.eye{border:0;background:none;cursor:pointer;color:var(--mute);width:28px;height:28px;border-radius:6px;font-size:12px}
+.eye:hover{background:var(--line)}
+section.view{position:relative;overflow:hidden}
+#vp{position:absolute;inset:0;background:var(--scene)}
+#vp canvas{display:block;outline:none}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels div{position:absolute;transform:translate(-50%,-50%);font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--bg) 82%,transparent);white-space:nowrap;border:1px solid var(--line)}
+#hintCap{position:absolute;left:50%;top:8px;transform:translateX(-50%);max-width:min(560px,92%);background:color-mix(in srgb,var(--bg) 90%,transparent);border:2px solid #e0218a;border-radius:8px;padding:5px 10px;font-size:12px;line-height:1.4;pointer-events:none;z-index:5}
+#labels div.e{border-color:var(--err);color:var(--err)}#labels div.w{border-color:var(--warn)}
+.hud{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);pointer-events:none;max-width:calc(100% - 24px)}
+.cgbox{position:absolute;right:12px;top:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:12px;pointer-events:none}
+.cgbox b{font:700 17px/1.2 "Space Grotesk",sans-serif;text-align:right}
+.cgbox span{color:var(--mute);align-self:center}
+.ovl{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 300px)}
+.ovl .btn,.ovl .seg{background:var(--bg)}.ovl{gap:4px}.ovl .btn,.ovl .seg button{height:28px;min-height:0;font-size:12px;padding:0 8px}.ovl .seg button{height:26px}
+.btn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.simbar{position:absolute;left:12px;top:56px;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;display:none}
+.tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto;flex:none;background:var(--bg)}
+.tabs button{flex:1 0 auto;border:0;background:none;padding:0 10px;height:44px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-size:13px}
+.tabs button.on{border-bottom-color:var(--ink);font-weight:600}
+.pane{display:none;padding:14px;overflow:auto;flex:1}
+.pane.on{display:block}
+.fg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fg label{display:grid;gap:2px;font-size:12px;color:var(--mute)}
+.fg label.full{grid-column:1/-1}
+.fg label.chk{display:flex;color:var(--ink);font-size:13px}.fg label.chk input{width:auto;height:auto}
+.fg input,.fg select,.inp{width:100%;height:36px;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:var(--bg);color:var(--ink);font-size:14px}
+.fg input:focus,.fg select:focus,.inp:focus,button:focus-visible{outline:2px solid var(--mintInk);outline-offset:1px}
+.fg .u{position:relative}.fg .u input{padding-right:36px}.fg .u i{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-style:normal;font-size:11px;color:var(--mute);pointer-events:none}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.pcard{border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;margin:8px 0}.pcard h3{margin:2px 0 6px}.pcard details{margin-top:6px}.pcard summary{cursor:pointer;font-size:13px}
+.empty{color:var(--mute);padding:24px 4px;text-align:center}
+.stat{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);margin-top:10px;font-size:13px}
+.iss{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.iss li{border:1px solid var(--line);border-left:4px solid var(--okc);border-radius:8px;padding:8px 10px;background:var(--bg);cursor:pointer;font-size:13px}
+.iss li.e{border-left-color:var(--err)}.iss li.w{border-left-color:var(--warn)}
+.iss li b{display:block;font-weight:600}
+.iss li span{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:12px}
+td.r,th.r{text-align:right;white-space:nowrap}
+td.d{font-size:12px;white-space:nowrap;text-align:right}
+.up{color:var(--err)}.dn{color:var(--okc)}
+.rt td:first-child{width:46%}.rt th{white-space:nowrap}
+.grp td{background:var(--panel);font-weight:600;font-size:12px;color:var(--mute);padding-top:10px}
+.notes{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.notes li{font-size:13px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.notes li.w{border-color:var(--warn)}.notes li.e{border-color:var(--err)}.notes li.o{border-color:var(--mint)}
+.fig{position:relative;width:100%;aspect-ratio:1.25;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.bars{display:grid;gap:5px;margin-top:8px}
+.bars div{display:grid;grid-template-columns:86px 1fr 62px;gap:8px;align-items:center;font-size:12px}
+.bars em{height:10px;border-radius:3px;display:block}
+.bars .r{text-align:right}
+.cor{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.cor div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+.cor small{color:var(--mute);font-size:11px;display:block}
+.cor b{font:700 18px/1.2 "Space Grotesk",sans-serif}
+.cor .bar{height:6px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}
+.cor .bar i{display:block;height:100%;background:var(--ink)}
+.cor div.lift{border-color:var(--err)}
+canvas#clog{width:100%;height:220px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:8px;margin-top:6px}
+canvas#chart{width:100%;height:150px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:8px;margin-top:10px}
+.lg{display:flex;gap:12px;font-size:11.5px;color:var(--mute);margin-top:4px;flex-wrap:wrap}
+.lg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.modal.on{display:flex}
+.modal>div{background:var(--bg);border-radius:12px;padding:16px;width:min(680px,100%);max-height:90vh;display:flex;flex-direction:column;gap:10px}
+.modal textarea{width:100%;height:46vh;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--panel);resize:vertical}
+.msg{font-size:12px;color:var(--mute)}
+#invModal{z-index:60}
+#invModal>div.iwin{width:min(1100px,100%);max-height:94vh;overflow:auto}
+.ictl{gap:8px;flex-wrap:wrap;margin:0}.ictl label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);min-width:120px;flex:1}.ictl .inp,.ictl input{height:34px}.ictl .u{display:flex;align-items:center;gap:4px}.ictl .u input{flex:1;width:auto;min-width:0;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:var(--bg)}.ictl .u i{font-style:normal}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.kpi{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column}.kpi span{font-size:12px;color:var(--mute)}.kpi b{font-size:20px}.kpi b small{font-size:12px;color:var(--mute);margin-left:2px}.kpi b.up{color:var(--err)}.kpi i{font-style:normal;font-size:11px;color:var(--mute)}
+.ich{width:100%;height:190px;display:block;touch-action:pan-y}.ich.sq{height:260px}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin:-4px 0 4px}.leg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}.leg i.dash{background:repeating-linear-gradient(90deg,var(--mute) 0 4px,transparent 4px 7px)}
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.igrid{grid-template-columns:1fr}}
+.ramp{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}.ramp i{flex:1;height:8px;border-radius:4px}
+.sclc{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}.sclc .seg button{padding:4px 10px}.sclm{display:grid;gap:4px;margin-top:6px;font-size:12px}.sclm label{display:flex;align-items:center;gap:6px}.sclm input{flex:1}.sclm b{min-width:48px;text-align:right;font-weight:500}
+.segt td{padding:3px 4px;font-size:12px;vertical-align:middle}.segt td:first-child{width:34%}.segt td:last-child{width:62px}.hb{display:flex;flex-direction:column;gap:2px}.hb i{display:block;height:8px;border-radius:0 4px 4px 0;min-width:2px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:900px){
+ body{overflow:auto}
+ main.app{height:auto;display:flex;flex-direction:column}
+ section.view{height:58vh;min-height:340px}
+ aside.right{order:2;border-left:0;border-top:1px solid var(--line)}
+ aside.left{order:3;border-right:0;border-top:1px solid var(--line)}
+ .pane{overflow:visible}
+ .cgbox{grid-template-columns:auto auto auto auto;top:auto;bottom:34px;right:8px;left:8px;padding:6px 10px}
+ .ovl{max-width:calc(100% - 24px)}
+ .simbar{top:auto;bottom:8px;left:8px;right:8px;font-size:12px;line-height:1.4}
+ body.sim .cgbox{display:none}
+ .hud{display:none}
+ #tabs{position:sticky;top:0;z-index:3}
+}
+@media(pointer:coarse){
+ .btn,.seg button,.tabs button{min-height:44px}.seg button{height:44px}
+ .fg input,.fg select,.inp{height:44px;font-size:16px}
+ .eye{width:44px;height:44px}
+ .list li{min-height:44px}
+}
+.sbar{position:relative;height:10px;background:var(--line);border-radius:2px}.sbar i{position:absolute;top:0;bottom:0;border-radius:2px}.sbar:after{content:'';position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--mute)}
+.clsBtn{display:flex;align-items:center;gap:6px;padding:0 10px 0 4px;max-width:220px}.clsBtn .cico{width:52px;height:24px;flex:none}.clsBtn span{overflow:hidden;text-overflow:ellipsis}.clsBtn:after{content:'▾';color:var(--mute);font-size:11px}
+#cls{display:none}
+.clsPop{position:fixed;z-index:50;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;width:min(520px,calc(100vw - 16px));max-height:min(calc(100vh - 80px),720px);overflow:auto}
+.clsPop button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 6px 8px;cursor:pointer;text-align:center}
+.clsPop button:hover{border-color:var(--ink)}.clsPop button.on{border-color:var(--ink);background:var(--panel);box-shadow:inset 0 0 0 1px var(--ink)}
+.clsPop .cico{width:120px;height:56px}.clsPop .garage{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}.clsPop .garage>small{line-height:1.4}.clsPop .gList{display:flex;flex-wrap:wrap;gap:6px}.clsPop .gCar{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;overflow:hidden}.clsPop .gCar.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.clsPop .gCar button{border:0;border-radius:0;padding:4px 8px;flex-direction:row;gap:6px}.clsPop .gCar .cico{width:52px;height:24px}.clsPop .gCar .gDel{color:var(--mute);padding:4px 10px;border-left:1px solid var(--line)}.clsPop .garage .row{display:flex;gap:6px;flex-wrap:wrap;margin:0}.clsPop .garage .row .inp{flex:1;min-width:140px;width:auto}.clsPop b{font-size:13px}.clsPop small{font-size:11px;color:var(--mute);line-height:1.3}
+.lib .lico{width:26px;height:26px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;background:color-mix(in srgb,currentColor 12%,transparent)}.lib .lico .pico{width:20px;height:20px}
+.pcard h3.ph{display:flex;align-items:center;gap:8px;color:var(--ink)}.pcard h3.ph .pico{width:24px;height:24px;color:var(--mintInk);flex:none}
+.volPop{position:fixed;z-index:50;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:12px 14px;width:min(320px,calc(100vw - 16px))}
+.volPop b{display:block;margin-bottom:6px}.volPop label{display:grid;grid-template-columns:118px 1fr 44px;align-items:center;gap:8px;font-size:13px;min-height:34px}
+.volPop label.all{font-weight:600;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}.volPop input{width:100%;accent-color:var(--mintInk)}.volPop output{text-align:right;font:500 12px "Space Grotesk",sans-serif}
+.vgo{display:none}body.sim .vgo{display:inline-flex;align-items:center}
+</style>
+<link rel="stylesheet" href="css/mobile.css">
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><i></i>EVレイアウト×実コース</div>
+ <div class="sep"></div>
+ <select id="cls" class="inp clsSel" title="車種（プリセット）"></select><button class="btn clsBtn" id="clsBtn" aria-haspopup="true" aria-expanded="false" title="車種（プリセット）"></button>
+ <div class="seg" id="views"><button data-v="persp" class="on">3D</button><button data-v="top">上面</button><button data-v="side">側面</button><button data-v="front">正面</button></div>
+ <div class="seg" id="modes"><button data-m="translate" class="on" title="W">移動</button><button data-m="rotate" title="E">回転</button></div>
+ <label class="chk"><input type="checkbox" id="snap" checked>10mmスナップ</label>
+ <div class="sep"></div>
+ <label class="chk"><input type="checkbox" id="tZone" checked>判定ゾーン</label>
+ <label class="chk"><input type="checkbox" id="tClip">断面 X</label>
+ <input type="range" id="clipX" min="-1000" max="4200" step="10" value="1450" style="width:110px" disabled aria-label="断面位置">
+ <span class="num" id="clipV" style="font-size:12px;width:56px">1450</span>
+ <div class="sep"></div>
+ <button class="btn" id="bUndo" title="Ctrl+Z" disabled>元に戻す</button>
+ <button class="btn" id="bRedo" title="Ctrl+Y" disabled>やり直す</button>
+ <button class="btn" id="bJson">保存 / 読込</button>
+ <button class="btn" id="bReport">レポートをコピー</button>
+ <div class="sum" id="sum"></div>
+</header>
+<main class="app">
+ <aside class="left">
+  <h3>部品ライブラリ（クリックで追加）</h3>
+  <div class="lib" id="lib"></div>
+  <h3>配置済み部品 <span id="cnt"></span></h3>
+  <ul class="list" id="list"></ul>
+ </aside>
+ <section class="view">
+  <div id="vp"></div><div id="labels"></div><div id="hintCap" hidden></div>
+  <div class="cgbox" id="cgbox"></div>
+  <div class="ovl"><button class="btn pri vgo" id="vStop">■ 停止</button><button class="btn vgo" id="vCam" title="押すたびに視点の初期位置が切り替わります。どの視点でもドラッグで回転・ピンチやホイールで拡大縮小">視点：追従</button><button class="btn" id="bSnd" aria-pressed="true">音 ON</button><button class="btn" id="bVol" aria-haspopup="true" title="音ごとの音量">音量</button><button class="btn on" id="bLbl" aria-pressed="true">部品名 ON</button><div class="seg" id="bodyM"><button data-b="ghost" class="on">透過</button><button data-b="solid">塗装</button><button data-b="off">非表示</button></div></div>
+  <div class="simbar" id="simbar"></div>
+  <div class="hud" id="hud">左ドラッグ 回転・右ドラッグ 移動・ホイール ズーム・クリック 部品選択　｜　座標: X 後方+ / Y 右+ / Z 上+（原点＝前輪軸中心の接地面）</div>
+ </section>
+ <aside class="right">
+  <nav class="tabs" id="tabs">
+   <button data-t="prop" class="on">部品</button><button data-t="parts">付け替え</button><button data-t="iss">干渉</button><button data-t="dyn">車両運動</button><button data-t="sim">走行・コース</button><button data-t="veh">車両設定</button>
+  </nav>
+  <div class="pane on" id="p-prop"></div>
+  <div class="pane" id="p-parts"></div>
+  <div class="pane" id="p-iss"></div>
+  <div class="pane" id="p-dyn"></div>
+  <div class="pane" id="p-sim">
+   <div class="seg" id="sKind" style="margin-bottom:10px;width:max-content"><button data-k="course" class="on">実コース</button><button data-k="man">試験（平坦路）</button><button data-k="cyc">シャシダイナモ</button></div>
+   <div class="fg" id="sCourseF">
+    <label class="full">コース・走り方<select id="sCourse"></select></label>
+    <label title="限界・お手本の走りの味付け。アンダー気味＝ブレーキを残さず前が先に限界、オーバー気味＝ブレーキを残して向きを変え、横すべりを許して踏む">限界での走り方<select id="sStyle"><option value="std">標準</option><option value="under">アンダー気味</option><option value="over">オーバー気味</option></select></label>
+    <label class="chk" style="align-self:end;height:36px"><input type="checkbox" id="sEsc" checked>ESC（横滑り防止）</label>
+    <label title="路面のグリップの倍率（推定）。乾燥＝アスファルト・コンクリート1.0、石畳0.85。濡れ＝アスファルト0.75・コンクリート0.7・石畳0.55">路面<select id="sRoad"><option value="dry">乾燥</option><option value="wet">濡れ</option></select></label>
+    <label title="ISO 8608 の路面の等級で作った細かい凹凸（波長0.3〜20 m）。岡山はサーキットとしてなめらか（推定）、暗峠はアスファルトB・コンクリートC・石畳D（推定）">凹凸<select id="sRough"><option value="iso">あり（ISO 8608）</option><option value="off">なし</option></select></label><label title="予測型：数秒先まで車の動きを予測して舵を決める（既定）。従来：少し先の1点に向けるだけ（ピュアパシュート）">舵の決め方<select id="sDrv"><option value="mpc">予測型</option><option value="pp">従来</option></select></label>
+    <label title="閉じたコース（岡山）だけ。続けて走り、周ごとのタイムと温度の上がり方を見る">周回数<div class="u"><input id="sLaps" type="number" step="1" min="1" max="10" value="1"><i>周</i></div></label>
+    <label title="空気の密度（空気抵抗・ダウンフォース）と、モーター・電池の冷え方に使う">気温<div class="u"><input id="sAirT" type="number" step="1" value="25"><i>℃</i></div></label>
+    <label title="＋＝向かい風、−＝追い風。コースの向きによらず一定とみなす簡易版">風<div class="u"><input id="sWind" type="number" step="1" value="0"><i>m/s</i></div></label>
+   </div>
+   <div class="fg" id="sCycF" hidden>
+    <label class="full">試験モード（車速パターン）<select id="sCyc"></select></label>
+    <label>電池容量<div class="u"><input id="sKwh" type="number" step="1" min="0" placeholder="自動"><i>kWh</i></div></label>
+    <label>補機・エアコン<div class="u"><input id="sAux" type="number" step="0.1" min="0" value="0"><i>kW</i></div></label>
+    <p class="msg full" style="margin:0">平坦・直線・無風の台上試験として、決まった車速パターンをなぞります。電費は電池から見た値（充電の損失は含まない）。電池容量が空欄のときは電池部品の名前（例「60kWh」）から読みます。</p>
+   </div>
+   <div class="fg" id="sManF" hidden>
+    <label class="full">走行パターン<select id="sMan"></select></label>
+    <label>強さ（目標横G・減速G）<div class="u"><input id="sAmp" type="number" step="0.05" value="0.7"><i>G</i></div></label>
+    <label>車速<div class="u"><input id="sV" type="number" step="5" value="60"><i>km/h</i></div></label>
+    <label>段差高さ<div class="u"><input id="sBump" type="number" step="5" value="60"><i>mm</i></div></label>
+    <label class="chk" style="align-self:end;height:36px"><input type="checkbox" id="sEsc2">ESC（横滑り防止）</label>
+   </div>
+   <div class="fg" style="margin-top:8px">
+    <label class="full">比較する車（半透明の車で同時に走らせる）<select id="sCmp"></select></label>
+    <label>再生速度<select id="sMul"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+   </div>
+   <div class="row"><button class="btn pri" id="sGo">▶ 走らせる</button><button class="btn" id="sMovie">動画にする</button><button class="btn" id="sMeas">まとめて測る</button><button class="btn" id="sMeasAll">全コースを測る</button><button class="btn" id="sBase" title="車両運動タブの「比較基準を保存」と同じ">いまのSPECを比較基準に</button></div>
+   <p class="msg">比較の手順：① ノーマルの状態で「いまのSPECを比較基準に」を押す → ② 部品の配置や車両設定を変える → ③ 比較する車に「比較基準」を選んで走らせる。</p>
+   <div id="simLive"></div>
+   <canvas id="chart"></canvas>
+   <div class="lg"><span><i style="background:var(--mintInk)"></i>タイヤとの最小クリアランス</span><span><i style="background:#888"></i>前輪の最大輪荷重</span><span><i style="background:#4a7bd0"></i>横G（±1.2G）</span><span><i style="background:var(--err)"></i>干渉</span></div>
+   <h3 id="logH">ロガー（横軸：コース上の距離）</h3>
+   <canvas id="clog"></canvas>
+   <div class="lg"><span><i style="background:var(--mintInk)"></i>速度（この車）</span><span><i style="background:#999"></i>速度（比較車）</span><span><i style="background:#2f9e66"></i>アクセル</span><span><i style="background:#e5484d"></i>ブレーキ</span><span><i style="background:#b26cff"></i>時間差（＋＝この車が遅れて着いた）</span><span id="phLg" hidden><i style="background:#e07b00"></i>速度（スマホの記録）</span></div>
+   <div class="row"><label class="btn" title="GPX か CSV（緯度・経度・時刻、あれば速度・標高）。岡山・暗峠のコースに重ねます">スマホの記録を重ねる<input type="file" id="phFile" accept=".gpx,.csv,.txt" hidden></label><button class="btn" id="phClr" hidden>記録を消す</button></div>
+   <p class="msg" id="phInfo" hidden></p>
+   <div id="simRes"></div>
+   <details><summary>物理モデル・コースについて</summary><p class="msg">15自由度の車両運動モデルを0.5 ms刻みで数値積分しています（EVレイアウト検討ツールのモデルを共通化）。自由度は車体の前後・横・ヨー、ばね上の上下・ピッチ・前後別ロール（ボディねじれ）、4輪のばね下上下と車輪回転です。タイヤはMagic Formula（複合スリップ、荷重依存、緩和長）で、K&C・SAT・キャンバースラスト・操舵系剛性を考慮します。<br>今回追加した点：① 勾配（重力の坂方向の成分。荷重移動はタイヤの前後力から出る）と路面の起伏（標高をならした値）、② EVの回生（アクセルオフ時とブレーキ時。ブレーキの前後配分を崩さない範囲）と電池から見た電力量（モーター効率は一定）、③ エンジン車のトルクカーブと自動変速（シフトアップ時に0.25秒トルクを切る）、④ 簡易ESC（外側前輪のブレーキ）。<br>ドライバーはライン追従（ピュアパシュート＋アンダーステア補正）と速度計画への追従です。速度計画は、車のグリップ・駆動力・空気抵抗・勾配から作ります（お手本＝グリップの約85%、限界＝約95%）。<br>コース：岡山国際サーキットと暗峠（国道308号）の形状は OpenStreetMap（© OpenStreetMap contributors、ODbL）、標高は国土地理院の標高API。コース幅は区間ごとの値で、岡山は12〜15m（一般の投稿の値）、暗峠は5.5〜3.0m（推定）です。実在の道路を走るときは、制限速度と標識に従ってください。<br>GR86・Model 3 の値は公表値と推定値の組み合わせで、実測データとの照合はしていません。表示も判定も実寸です。車体と景色の形は見た目だけで、空気抵抗（CdA）などの計算には使いません。</p></details>
+  </div>
+  <div class="pane" id="p-veh"></div>
+ </aside>
+</main>
+<div class="modal" id="modal"><div>
+ <b>レイアウトデータ（JSON）</b>
+ <p class="msg">内容は自動でこのブラウザに保存されています。別の端末へ移すときや版管理したいときは、コピーして保存し、貼り付けて「読み込む」で復元します。取り込んだ3Dモデルは含まれません。</p>
+ <textarea id="jsonTa" spellcheck="false"></textarea>
+ <div class="row" style="margin:0"><button class="btn pri" id="jCopy">コピー</button><button class="btn" id="jLoad">貼り付けた内容を読み込む</button><button class="btn" id="jReset">サンプル配置に戻す</button><button class="btn" id="jClose" style="margin-left:auto">閉じる</button></div>
+ <div class="msg" id="jMsg"></div>
+</div></div>
+<div class="modal" id="invModal"><div class="iwin"><div class="row" style="margin:0;align-items:center"><b>インバーター解析</b><button class="btn" id="invClose" style="margin-left:auto">閉じる</button></div><div class="ib"></div></div></div>
+<div class="clsPop" id="clsPop" hidden role="listbox" aria-label="車種"></div><input type="file" id="gFile" accept=".json,application/json" hidden>
+<div class="volPop" id="volPop" hidden></div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {CATS,LIB,DEF_VEH,PRESETS,mk as mkS,defaults,normalize,driveAxles} from './js/spec.js';
+import {carIcon,partIcon} from './js/icons.js';
+import {massProps} from './js/mass.js';
+import {inverterEval,damageBySeg,motorEnvelope,INV_COND,INV_DT} from './js/inverter.js';
+import {SLOTS,options,findOpt,applyPart,loadUser,saveUser,mcFitted} from './js/parts.js';
+import {loadCars,saveCars,addCar,delCar,findCar,exportBundle,importBundle} from './js/garage.js';
+import {ack,dcMax,smo} from './js/physics.js';
+import {COURSES} from './js/track.js';
+import {parsePhoneLog,phoneToCourse,compareWithSim} from './js/phonelog.js';
+import {createRun,tick,runToEnd,summarize,MANEUVERS,STYLES} from './js/run.js';
+import {CYCLES,batteryKwh} from './js/cycles.js';
+import {createHud} from './js/hud.js';
+import {buildBody,buildWheel} from './js/carbody.js';
+import {createLook} from './js/look.js';
+import {buildScenery,buildPad} from './js/scenery.js';
+import {createMovie} from './js/movie.js';
+
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const V3=THREE.Vector3, DEG=Math.PI/180, G=9.81;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fx=(n,d=0)=>Number.isFinite(n)?n.toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
+
+// ---------- データ（共通SPECは js/spec.js） ----------
+const mk=(k,x,y,z,cls)=>mkS(k,x,y,z,cls||S?.cls);
+const KEY='evsim.v1';
+let S=null; try{S=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('evlayout.v1'))}catch(e){}
+if(!S||!S.veh||!Array.isArray(S.comps))S=defaults();
+normalize(S);
+let baseline=null; try{baseline=JSON.parse(localStorage.getItem(KEY+'.base'))}catch(e){}
+let sel=null, simOn=false;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const hist=[],fut=[];
+function snapshot(){hist.push(JSON.stringify(S));if(hist.length>100)hist.shift();fut.length=0;updUndo()}
+function updUndo(){$('#bUndo').disabled=!hist.length;$('#bRedo').disabled=!fut.length}
+function restore(json){S=normalize(JSON.parse(json));updCls();if(!S.comps.find(c=>c.id===sel))sel=null;buildVehicle();rebuildComps();refresh()}
+function undo(){if(!hist.length)return;fut.push(JSON.stringify(S));restore(hist.pop());updUndo()}
+function redo(){if(!fut.length)return;hist.push(JSON.stringify(S));restore(fut.pop());updUndo()}
+
+// ---------- 3D ----------
+const vp=$('#vp');
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true});}catch(e){vp.innerHTML='<p class="empty">このブラウザではWebGLが使えないため3D表示ができません。</p>';throw e}
+renderer.localClippingEnabled=true;
+vp.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const pcam=new THREE.PerspectiveCamera(36,1,0.05,300);pcam.position.set(-4.4,2.7,4.9);
+const ocam=new THREE.OrthographicCamera(-1,1,1,-1,-100,100);
+let cam=pcam,view='persp';
+const orbit=new OrbitControls(pcam,renderer.domElement);orbit.target.set(1.45,0.45,0);orbit.enableDamping=true;orbit.dampingFactor=.12;orbit.update();
+const hemi=new THREE.HemisphereLight(0xffffff,0x8a8f8c,1.6);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-3,6,4);scene.add(sun);
+const sun2=new THREE.DirectionalLight(0xffffff,.5);sun2.position.set(5,3,-5);scene.add(sun2);
+// 見た目（光・空・影・画質、js/look.js）。画質が変わったら車体と景色を作り直す
+const look=createLook({renderer,scene,sun,fills:[[hemi,.35],[sun2,.12]],view:document.querySelector('section.view'),ovl:document.querySelector('.ovl'),isSim:()=>simOn,
+ onLevel:()=>{resize();buildVehicle();if(sel)select(sel);if(simOn&&run){if(run.T)buildCourse(run.T,run.path);poseMain()}}});
+const grid1=new THREE.GridHelper(14,28,0x999999,0xcccccc);grid1.position.set(1.45,0,0);scene.add(grid1);
+const bodyG=new THREE.Group(),wheelsG=new THREE.Group(),compG=new THREE.Group(),zoneG=new THREE.Group(),shellG=new THREE.Group(),impG=new THREE.Group();
+bodyG.add(shellG,impG,compG,zoneG);
+const carG=new THREE.Group();carG.add(bodyG,wheelsG);scene.add(carG);
+// 走行中の表示（2026-12-10、js/hud.js）。ハンドル角＝舵角×ステアリングギア比（推定：乗用車15・GT3級11・フォーミュラ8、veh.sr で上書き）
+const hud=createHud({view:document.querySelector('section.view'),ovl:document.querySelector('.ovl'),ratio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
+// 走行シム用の路面・パイロン・段差
+const roadG=new THREE.Group();roadG.visible=false;scene.add(roadG);
+const road=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=512;const x=cv.getContext('2d');
+ x.fillStyle='#4e5153';x.fillRect(0,0,512,512);
+ for(let i=0;i<14000;i++){const g=60+Math.random()*45|0;x.fillStyle=`rgb(${g},${g},${g+4})`;x.fillRect(Math.random()*512,Math.random()*512,2,2)}
+ x.fillStyle='rgba(255,255,255,.6)';x.fillRect(0,0,512,7);x.fillRect(0,0,7,512);
+ x.fillStyle='rgba(255,255,255,.28)';for(let i=0;i<4;i++)x.fillRect(64+i*128,252,64,8);
+ const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(40,40);t.anisotropy=8;t.colorSpace=THREE.SRGBColorSpace;
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({map:t,roughness:.95}));m.rotation.x=-Math.PI/2;m.position.y=-.003;m.receiveShadow=true;roadG.add(m,buildPad());return m})();
+const cones=[],bumps=[];
+{const cm=new THREE.MeshStandardMaterial({color:0xff6a13,roughness:.6}),wm=new THREE.MeshStandardMaterial({color:0xf2f2f2}),bm=new THREE.MeshStandardMaterial({color:0x1d1d1d});
+ for(let i=0;i<14;i++){const g=new THREE.Group();const c=new THREE.Mesh(new THREE.ConeGeometry(.15,.5,20),cm);c.position.y=.27;
+  const b=new THREE.Mesh(new THREE.CylinderGeometry(.095,.12,.08,20),wm);b.position.y=.3;const base=new THREE.Mesh(new THREE.BoxGeometry(.36,.03,.36),bm);base.position.y=.015;g.add(c,b,base);g.visible=false;roadG.add(g);cones.push(g)}
+ const bg=new THREE.CylinderGeometry(1,1,4,24,1,false,0,Math.PI);bg.rotateX(Math.PI/2);bg.rotateZ(-Math.PI/2);
+ const ym=new THREE.MeshStandardMaterial({color:0xf3c012,roughness:.7});
+ for(let i=0;i<8;i++){const m=new THREE.Mesh(bg,ym);m.visible=false;roadG.add(m);bumps.push(m)}}
+// 接地影
+const blob=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=128;const x=cv.getContext('2d');const g=x.createRadialGradient(64,64,10,64,64,64);g.addColorStop(0,'rgba(0,0,0,.45)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,128,128);
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.y=.002;carG.add(m);return m})();
+const tc=new TransformControls(pcam,renderer.domElement);tc.setSize(.8);scene.add(tc);
+const clipPlane=new THREE.Plane(new V3(-1,0,0),1.45);
+const cgMark=new THREE.Group();
+{const s=new THREE.Mesh(new THREE.SphereGeometry(.045,24,16),new THREE.MeshStandardMaterial({color:0xb8f5d0,emissive:0x2c6b48}));
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.07,.008,8,40),new THREE.MeshBasicMaterial({color:0x111111}));ring.rotation.y=Math.PI/2;
+ const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(),new V3(0,-1,0)]),new THREE.LineDashedMaterial({color:0x111111,dashSize:.03,gapSize:.02}));ln.computeLineDistances();ln.name='ln';
+ cgMark.add(s,ring,ln);bodyG.add(cgMark)}
+const cgBase=new THREE.Mesh(new THREE.SphereGeometry(.035,16,12),new THREE.MeshBasicMaterial({color:0x888888,wireframe:true}));bodyG.add(cgBase);
+
+let tireBoxes=[],wheelObjs=[],zones=[];
+const m2=v=>v/1000;
+function edges(geo,col,op){return new THREE.LineSegments(new THREE.EdgesGeometry(geo,25),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:op}))}
+function inkColor(){return getComputedStyle(document.body).color}
+function disposeG(g){g.traverse(o=>{o.geometry?.dispose?.();if(o.isInstancedMesh)o.dispose();if(o.material)[].concat(o.material).forEach(m=>m.dispose())});g.clear()}
+
+function buildVehicle(){
+ const v=S.veh;disposeG(shellG);disposeG(zoneG);disposeG(wheelsG);
+ const fx0=-v.fo, rx=v.OL-v.fo, L=v.L;
+ buildShell(v);
+ blob.scale.set(m2(v.OL)*1.15,m2(v.Wd)*1.5,1);blob.position.x=m2(fx0+v.OL/2);
+ // 判定ゾーン
+ zones=[];
+ const zbox=(name,kind,x1,x2,y1,y2,z1,z2,col,op)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:op,depthWrite:false}));
+  o.scale.set(m2(x2-x1),m2(z2-z1),m2(y2-y1));o.position.set(m2((x1+x2)/2),m2((z1+z2)/2),-m2((y1+y2)/2));o.add(edges(o.geometry,col,.6));zoneG.add(o);zones.push({name,kind,o})};
+ zbox('室内空間','cabin',v.cx1,v.cx2,-v.cw/2,v.cw/2,v.cz1,v.cz2,0x4a7bd0,.07);
+ zbox('前方衝突変形ゾーン','crash',fx0,fx0+v.crF,-v.Wd/2,v.Wd/2,v.gc,v.Ht*.62,0xe9951c,.06);
+ zbox('後方衝突変形ゾーン','crash',rx-v.crR,rx,-v.Wd/2,v.Wd/2,v.gc,v.Ht*.62,0xe9951c,.06);
+ zbox('右側面衝突ゾーン','crash',0,L,v.Wd/2-v.crS,v.Wd/2,v.gc,1000,0xe9951c,.06);
+ zbox('左側面衝突ゾーン','crash',0,L,-v.Wd/2,-v.Wd/2+v.crS,v.gc,1000,0xe9951c,.06);
+ const gp=new THREE.Mesh(new THREE.PlaneGeometry(m2(v.OL+400),m2(v.Wd+200)),new THREE.MeshBasicMaterial({color:0xe5484d,transparent:true,opacity:.07,side:THREE.DoubleSide,depthWrite:false}));
+ gp.rotation.x=-Math.PI/2;gp.position.set(m2(fx0+v.OL/2),m2(v.gcReq),0);zoneG.add(gp);
+ // タイヤ
+ tireBoxes=[];wheelObjs=[];
+ const R=m2(v.tr),W=m2(v.tw);
+ const tg=new THREE.CylinderGeometry(R,R,W,40);tg.rotateX(Math.PI/2);
+ [['FL',0,-1],['FR',0,1],['RL',L,-1],['RR',L,1]].forEach(([n,x,s])=>{
+  const wg=new THREE.Group();wg.position.set(m2(x),R,-s*m2(v.T)/2);const out=-s,KO=x===0?m2(v.ko):0;
+  const st=new THREE.Group();st.position.z=-out*KO;wg.add(st);const hb=new THREE.Group();hb.position.z=out*KO;st.add(hb);const spin=new THREE.Group();hb.add(spin);
+  const wh=buildWheel(S.cls,v,out,look.L.body);spin.add(...wh.spin);hb.add(...wh.fix);
+  const tb=new THREE.Object3D();tb.scale.set(2*R,2*R,W);hb.add(tb);
+  wheelsG.add(wg);wheelObjs.push({n,x,s,wg,st,hb,spin,front:x===0});tireBoxes.push(tb)});
+ // 操舵・ストローク包絡のゴースト
+ const gm=new THREE.MeshBasicMaterial({color:0x4a7bd0,transparent:true,opacity:.07,depthWrite:false});
+ const dcm=dcMax(v);wheelObjs.filter(w=>w.front).forEach((w,wi)=>{for(const sg of[-1,1]){const g=new THREE.Mesh(tg,gm);const st=ack(sg*dcm,v)[wi],out=-w.s,KO=m2(v.ko);g.position.set(m2(w.x)+out*KO*Math.sin(st),R+m2(v.jnc),w.wg.position.z-out*KO+out*KO*Math.cos(st));g.rotation.y=st;zoneG.add(g);const eg=edges(tg,0x4a7bd0,.25);eg.position.copy(g.position);eg.rotation.copy(g.rotation);zoneG.add(eg)}});
+ zoneG.visible=$('#tZone').checked;applyBody();
+ $('#clipX').min=fx0-100;$('#clipX').max=rx+100;
+}
+
+// ---------- 車体形状（描画専用。js/carbody.js。計算には使わない） ----------
+let shellMats=[],shellSolid=[];
+function buildShell(v){const b=buildBody(S.cls,v,(PRESETS[S.cls]||PRESETS.std).paint,look.L.body);shellMats=b.mats;shellSolid=b.solidOnly;shellG.add(b.group)}
+let bodyMode='ghost',bodyKeep=null;
+function applyBody(){const solid=bodyMode==='solid';shellG.visible=bodyMode!=='off'&&!imp.obj;impG.visible=bodyMode!=='off';
+ for(const m of shellMats){m.opacity=solid?1:.26;m.transparent=!solid;m.depthWrite=solid;m.needsUpdate=true}for(const o of shellSolid)o.visible=solid;shellG.traverse(o=>{if(o.isMesh)o.castShadow=solid});
+ // 走行中の「ソリッド」では、中の部品・判定ゾーン・重心の印を隠す（干渉の判定はそのまま続く）
+ // 運転席視点では自分の車を描かない（車体の内側や一部だけが浮いて見えるため）
+ const eye=simOn&&camMode==='driver';if(eye)shellG.visible=impG.visible=false;wheelsG.visible=!eye;
+ const hide=eye||simOn&&solid&&!imp.obj;compG.visible=!hide;zoneG.visible=!simOn&&$('#tZone').checked;cgMark.visible=!hide;cgBase.visible=!hide&&!!baseline;if(simOn)$('#labels').hidden=hide;else $('#labels').hidden=false;
+ impG.traverse(o=>{if(o.isMesh){o.material.opacity=solid?1:imp.op;o.material.transparent=!solid;o.material.depthWrite=solid;o.material.needsUpdate=true}});
+ $$('#bodyM button').forEach(b=>b.classList.toggle('on',b.dataset.b===bodyMode))}
+$('#bodyM').onclick=e=>{const b=e.target.closest('button');if(b){bodyMode=b.dataset.b;applyBody()}};
+let lblOn=!matchMedia('(max-width:600px)').matches;
+function setLbl(v){lblOn=v;$('#labels').style.display=v?'':'none';const b=$('#bLbl');b.textContent=v?'部品名 ON':'部品名 OFF';b.classList.toggle('on',v);b.setAttribute('aria-pressed',v)}
+$('#bLbl').onclick=()=>setLbl(!lblOn);setLbl(lblOn);
+$('#cls').innerHTML=Object.entries(PRESETS).map(([k,p])=>`<option value="${k}">${esc(p.s||p.n)}</option>`).join('');
+function updCls(){renderLib();$('#cls').value=S.cls;const p=PRESETS[S.cls]||{};$('#clsBtn').innerHTML=carIcon(S.cls)+`<span>${esc(S.uCar?'自作：'+S.uCar:(p.s||p.n||''))}</span>`}
+// 車種の選択：アイコンつきの一覧（中身は隠した #cls を切り替える）
+// ---------- 自作の車・プリセットの書き出し（js/garage.js） ----------
+// 公開版（Artifact）ではページから直接ダウンロードできないので、保存の仕組み（downloads）を使う。PC で直接開いたときは普通のダウンロード
+async function download(name,text){const cl=window.claude;
+ if(cl?.use){const dl=await cl.use('downloads').catch(()=>null);if(dl){try{await dl.save({filename:name,data:text});return true}catch(e){toast(e?.code==='declined'?'保存を取りやめました':'この画面ではファイルを保存できません（'+(e?.code||'不明')+'）');return false}}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);return true}
+const stamp=()=>new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+function exportPresets(withCars){const cars=withCars?loadCars(localStorage):[],parts=PU;const nP=Object.values(parts).reduce((a,L)=>a+(L?.length||0),0);
+ if(!cars.length&&!nP)return toast(withCars?'書き出す自作の車・部品プリセットがありません':'書き出す自作の部品プリセットがありません');
+ download(`evsim_${withCars?'presets':'parts'}_${stamp()}.json`,JSON.stringify(exportBundle({cars,parts}),null,1)).then(ok=>{if(ok)toast(`書き出しました（車 ${cars.length} 台・部品 ${nP} 件）`)})}
+function importPresets(){const f=$('#gFile');f.value='';f.onchange=()=>{const file=f.files[0];if(!file)return;const rd=new FileReader();
+ rd.onload=()=>{try{const r=importBundle(JSON.parse(rd.result),loadCars(localStorage),PU,SLOTS.map(s=>s.k));
+  if(!saveCars(localStorage,r.cars))return toast('保存できませんでした（ブラウザの保存容量の上限の可能性）');PU=r.parts;saveUser(localStorage,PU);
+  if(tab==='parts')renderParts();clsPopClose();cmpOptions();toast(`読み込みました：車 ${r.nCar} 台・部品 ${r.nPart} 件${r.skip?`（読めなかった ${r.skip} 件は飛ばしました）`:''}`)}
+ catch(e){toast('読み込めません：'+e.message)}};rd.readAsText(file)};f.click()}
+function garageClick(e){const t=e.target;
+ if(t.closest('#gName'))return true;
+ const u=t.closest('[data-u]'),d=t.closest('[data-udel]');
+ if(u){const c=findCar(loadCars(localStorage),u.dataset.u);clsPopClose();if(!c)return true;if(simOn){toast('走行中は車を変えられません');return true}
+  snapshot();restore(JSON.stringify({...c.S,uCar:c.n}));setView(view);cmpOptions();toast(`自作の車「${c.n}」を呼び出しました（元に戻す可）`);return true}
+ if(d){const L=loadCars(localStorage),c=findCar(L,d.dataset.udel);saveCars(localStorage,delCar(L,d.dataset.udel));if(c&&S.uCar===c.n){delete S.uCar;save();updCls()}
+  cmpOptions();$('#clsPop').hidden=true;$('#clsBtn').click();toast(`「${c?.n||''}」を削除しました`);return true}
+ if(t.closest('[data-gsave]')){const n=$('#gName').value.trim()||`自作 ${new Date().toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`;
+  const {uCar,...S0}=S;if(!saveCars(localStorage,addCar(loadCars(localStorage),n,S0)))return toast('保存できませんでした（ブラウザの保存容量の上限の可能性）'),true;
+  S.uCar=n.slice(0,40);save();updCls();cmpOptions();clsPopClose();toast(`いまの車を「${S.uCar}」として保存しました`);return true}
+ if(t.closest('[data-gexp]')){clsPopClose();exportPresets(true);return true}
+ if(t.closest('[data-gimp]')){importPresets();return true}
+ return !!t.closest('.garage')}
+function clsPopClose(){$('#clsPop').hidden=true;$('#clsBtn').setAttribute('aria-expanded','false')}
+$('#clsBtn').onclick=e=>{e.stopPropagation();const pop=$('#clsPop');if(!pop.hidden)return clsPopClose();$('#volPop').hidden=true;
+ const UC=loadCars(localStorage);
+ pop.innerHTML=Object.entries(PRESETS).map(([k,p])=>`<button data-c="${k}" role="option" aria-selected="${k===S.cls&&!S.uCar}" class="${k===S.cls&&!S.uCar?'on':''}">${carIcon(k)}<b>${esc(p.s||p.n)}</b><small>${esc(p.n)}</small></button>`).join('')
+  +`<div class="garage"><b>自作の車</b><small>いまの車（寸法・部品配置・付け替え・設定値すべて）に名前をつけてこのブラウザに保存し、ここから呼び出せます。ファイルに書き出して別の端末へ移せます。</small>
+  ${UC.length?`<div class="gList">${UC.map(c=>`<span class="gCar${S.uCar===c.n?' on':''}"><button data-u="${esc(c.id)}" title="${esc((PRESETS[c.cls]?.n||'')+'をもとに・'+new Date(c.t).toLocaleString('ja-JP'))}">${carIcon(c.cls)}<b>${esc(c.n)}</b></button><button class="gDel" data-udel="${esc(c.id)}" title="「${esc(c.n)}」を削除" aria-label="削除">×</button></span>`).join('')}</div>`:'<small>まだありません。</small>'}
+  <div class="row"><input class="inp" id="gName" placeholder="名前（同じ名前は上書き）" value="${esc(S.uCar||'')}" maxlength="40"><button class="btn pri" data-gsave>いまの車を保存</button></div>
+  <div class="row"><button class="btn" data-gexp>自作の車と部品をファイルに書き出す</button><button class="btn" data-gimp>ファイルから読み込む</button></div></div>`;
+ const r=$('#clsBtn').getBoundingClientRect();pop.hidden=false;pop.style.top=Math.min(r.bottom+6,innerHeight-pop.offsetHeight-8)+'px';pop.style.left=Math.max(8,Math.min(r.left,innerWidth-pop.offsetWidth-8))+'px';$('#clsBtn').setAttribute('aria-expanded','true')};
+$('#clsPop').onclick=e=>{if(garageClick(e))return;const b=e.target.closest('[data-c]');if(!b)return;clsPopClose();if(simOn)return toast('走行中は車種を変えられません');const c=$('#cls');if(c.value===b.dataset.c)return;c.value=b.dataset.c;c.dispatchEvent(new Event('change'))};
+addEventListener('pointerdown',e=>{if(!e.target.closest('#clsPop,#clsBtn'))clsPopClose();if(!e.target.closest('#volPop,#bVol'))$('#volPop').hidden=true});
+addEventListener('keydown',e=>{if(e.key==='Escape'){clsPopClose();$('#volPop').hidden=true}});
+$('#cls').onchange=e=>{const c=e.target.value;if(simOn||c===S.cls){e.target.value=S.cls;return}snapshot();const imp0=imp.obj;
+ restore(JSON.stringify(defaults(c)));setView(view);toast(`${PRESETS[S.cls].n} に切り替えました（部品配置もサンプルに置換。元に戻すで復元可）`)};
+
+const meshes={};
+const boxGeo=new THREE.BoxGeometry(1,1,1),boxEdge=new THREE.EdgesGeometry(boxGeo);
+function rebuildComps(){
+ for(const id in meshes){meshes[id].material.dispose();delete meshes[id]}
+ compG.clear();$('#labels').innerHTML='';
+ for(const c of S.comps){
+  const m=new THREE.Mesh(boxGeo,new THREE.MeshStandardMaterial({color:CATS[c.cat]?.c||'#888',roughness:.55,metalness:.05,transparent:true,opacity:.92}));
+  m.add(new THREE.LineSegments(boxEdge,new THREE.LineBasicMaterial({color:0x111111,transparent:true,opacity:.55})));
+  m.userData.id=c.id;meshes[c.id]=m;compG.add(m);
+  const lb=document.createElement('div');lb.textContent=c.name;lb.dataset.id=c.id;$('#labels').appendChild(lb);m.userData.lbl=lb;
+  syncMesh(c)}
+ if(sel&&meshes[sel]&&!simOn)tc.attach(meshes[sel]);else tc.detach();
+}
+function syncMesh(c){const m=meshes[c.id];if(!m)return;
+ m.position.set(m2(c.x),m2(c.z),-m2(c.y));m.rotation.set(c.rx*DEG,c.rz*DEG,-c.ry*DEG);
+ m.scale.set(Math.max(m2(c.L),.001),Math.max(m2(c.H),.001),Math.max(m2(c.W),.001));m.visible=c.vis;m.material.color.set(CATS[c.cat]?.c||'#888');m.userData.lbl.textContent=c.name}
+function readMesh(c){const m=meshes[c.id];const r=v=>Math.round(v);
+ c.x=r(m.position.x*1000);c.z=r(m.position.y*1000);c.y=r(-m.position.z*1000);
+ c.rx=+(m.rotation.x/DEG).toFixed(1);c.rz=+(m.rotation.y/DEG).toFixed(1);c.ry=+(-m.rotation.z/DEG).toFixed(1)}
+
+// ---------- 干渉判定（OBB 分離軸） ----------
+function obbOf(o){o.updateMatrixWorld(true);const e=o.matrixWorld.elements;
+ const a=[new V3(e[0],e[1],e[2]),new V3(e[4],e[5],e[6]),new V3(e[8],e[9],e[10])];
+ const h=a.map(x=>{const l=x.length();x.divideScalar(l||1);return l/2});return {c:new V3(e[12],e[13],e[14]),a,h}}
+const _ax=[];for(let i=0;i<15;i++)_ax.push(new V3());
+function sep(A,B){const d=new V3().subVectors(B.c,A.c);let n=0;
+ for(const u of A.a)_ax[n++].copy(u);for(const u of B.a)_ax[n++].copy(u);
+ for(const u of A.a)for(const w of B.a){const x=_ax[n].crossVectors(u,w);if(x.lengthSq()>1e-8){x.normalize();n++}}
+ let best=-Infinity;
+ for(let i=0;i<n;i++){const L=_ax[i];
+  const ra=A.h[0]*Math.abs(A.a[0].dot(L))+A.h[1]*Math.abs(A.a[1].dot(L))+A.h[2]*Math.abs(A.a[2].dot(L));
+  const rb=B.h[0]*Math.abs(B.a[0].dot(L))+B.h[1]*Math.abs(B.a[1].dot(L))+B.h[2]*Math.abs(B.a[2].dot(L));
+  const s=Math.abs(d.dot(L))-ra-rb;if(s>best)best=s}
+ return best}
+const lowY=o=>o.c.y-o.h[0]*Math.abs(o.a[0].y)-o.h[1]*Math.abs(o.a[1].y)-o.h[2]*Math.abs(o.a[2].y);
+function corners(o){const out=[];for(const i of[-1,1])for(const j of[-1,1])for(const k of[-1,1])out.push(o.c.clone().addScaledVector(o.a[0],i*o.h[0]).addScaledVector(o.a[1],j*o.h[1]).addScaledVector(o.a[2],k*o.h[2]));return out}
+// アッカーマン操舵は js/physics.js
+function ack_unused(dc,v){const L=m2(v.L),T=m2(v.T);if(Math.abs(dc)<1e-6)return [dc,dc,0,0];const Rt=L/Math.tan(dc);return [Math.atan(L/(Rt-T/2)),Math.atan(L/(Rt+T/2)),0,0]}
+function dcMax_unused(v){const L=m2(v.L),T=m2(v.T),di=v.steer*DEG;return Math.atan(L/(L/Math.tan(di)+T/2))}
+function tireSweep(){const v=S.veh,R=m2(v.tr),W=m2(v.tw),out=[],dcm=dcMax(v),KO=m2(v.ko);
+ for(const [wi,w] of wheelObjs.entries()){const steers=w.front?[-1,-.5,0,.5,1].map(k=>ack(k*dcm,v)[wi]/DEG):[0],o=-w.s,ko=w.front?KO:0;
+  for(const st of steers)for(const dz of[-v.reb,0,v.jnc]){const s=st*DEG;
+   out.push({o:{c:new V3(m2(w.x)+o*ko*Math.sin(s),R+m2(dz),w.wg.position.z-o*ko+o*ko*Math.cos(s)),a:[new V3(Math.cos(s),0,-Math.sin(s)),new V3(0,1,0),new V3(Math.sin(s),0,Math.cos(s))],h:[R,R,W/2]},w:w.n,st,dz})}}
+ return out}
+const RK={ok:0,w:1,e:2};
+let lastA={iss:[],st:{},minC:{}};
+function analyze(){
+ if(simOn)return lastA;
+ const v=S.veh,cs=S.comps.filter(c=>c.vis),ob={},iss=[],st={},minC={};
+ const flag=(id,l)=>{if(RK[l]>RK[st[id]||'ok'])st[id]=l};
+ const near=(id,d,w)=>{if(!minC[id]||d<minC[id].d)minC[id]={d,w}};
+ cs.forEach(c=>ob[c.id]=obbOf(meshes[c.id]));
+ for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j],s=sep(ob[a.id],ob[b.id])*1000,req=Math.max(a.clr,b.clr);
+  near(a.id,s,b.name);near(b.id,s,a.name);
+  if(s<0){iss.push({l:'e',ids:[a.id,b.id],t:`${a.name} と ${b.name} が干渉`,d:`食い込み 約${fx(-s)} mm`});flag(a.id,'e');flag(b.id,'e')}
+  else if(s<req){iss.push({l:'w',ids:[a.id,b.id],t:`${a.name} と ${b.name} のすき間不足`,d:`${fx(s)} mm（必要 ${req} mm）`});flag(a.id,'w');flag(b.id,'w')}}
+ const sw=tireSweep();
+ for(const c of cs){let best=null;for(const t of sw){const s=sep(ob[c.id],t.o)*1000;if(!best||s<best.s)best={s,t}}
+  near(c.id,best.s,'タイヤ '+best.t.w);
+  const cond=`${best.t.w}・操舵 ${fx(best.t.st)}°・ストローク ${best.t.dz>0?'+':''}${fx(best.t.dz)} mm`;
+  if(best.s<0){iss.push({l:'e',ids:[c.id],t:`${c.name} がタイヤ可動範囲と干渉`,d:`${cond} で食い込み 約${fx(-best.s)} mm`});flag(c.id,'e')}
+  else if(best.s<v.tireClr){iss.push({l:'w',ids:[c.id],t:`${c.name} とタイヤのすき間不足`,d:`${cond} で ${fx(best.s)} mm（必要 ${v.tireClr} mm）`});flag(c.id,'w')}
+  for(const z of zones){const s=sep(ob[c.id],obbOf(z.o))*1000;
+   if(z.kind==='cabin'&&s<0){iss.push({l:'e',ids:[c.id],t:`${c.name} が室内空間に侵入`,d:`約${fx(-s)} mm`});flag(c.id,'e')}
+   if(z.kind==='crash'&&c.hv&&s<0){iss.push({l:'w',ids:[c.id],t:`HV部品 ${c.name} が${z.name}内`,d:'衝突時の変形で損傷・短絡のおそれ。保護構造か移設を検討'});flag(c.id,'w')}}
+  const bz=lowY(ob[c.id])*1000;
+  if(bz<0){iss.push({l:'e',ids:[c.id],t:`${c.name} が地面より下`,d:`最下点 Z=${fx(bz)} mm`});flag(c.id,'e')}
+  else if(bz<v.gcReq){iss.push({l:'w',ids:[c.id],t:`${c.name} の地上高不足`,d:`最下点 ${fx(bz)} mm（基準 ${v.gcReq} mm、バンプ時 ${fx(bz-v.jnc)} mm）`});flag(c.id,'w')}
+  const ps=corners(ob[c.id]);let out=false;
+  for(const p of ps){const X=p.x*1000,Y=-p.z*1000,Z=p.y*1000;if(X<-v.fo-1||X>v.OL-v.fo+1||Math.abs(Y)>v.Wd/2+1||Z>v.Ht+1)out=true}
+  if(out){iss.push({l:'w',ids:[c.id],t:`${c.name} が車両外形からはみ出し`,d:'全長・全幅・全高の範囲外'});flag(c.id,'w')}}
+ iss.sort((a,b)=>RK[b.l]-RK[a.l]);
+ lastA={iss,st,minC};applyStatus(st);return lastA}
+function applyStatus(st){for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const l=st[c.id]||'ok';
+ m.material.emissive.set(c.id===sel?0x3a8a60:l==='e'?0xd01010:l==='w'?0x9a5a00:0x000000);m.material.emissiveIntensity=c.id===sel?.55:l==='ok'?0:.75;
+ m.userData.lbl.className=l==='ok'?'':l}}
+
+// ---------- 車両運動 ----------
+function dyn(){return massProps(S,+$('#sV').value||60)}
+function angles(){const v=S.veh,R=v.tr,pts=[];
+ for(const c of S.comps){if(!c.vis)continue;for(const p of corners(obbOf(meshes[c.id])))pts.push([p.x*1000,p.y*1000])}
+ pts.push([-v.fo+60,v.gc+60],[v.OL-v.fo-80,v.gc+60]);
+ const ok=(al,P,dir,x0)=>{const xt=x0+dir*R*Math.sin(al),zt=R*(1-Math.cos(al));return P.every(([x,z])=>dir*(x-xt)<=0||z>=zt+Math.tan(al)*dir*(x-xt)-.5)};
+ const bis=(P,dir,x0)=>{let lo=0,hi=89*DEG;for(let i=0;i<40;i++){const md=(lo+hi)/2;ok(md,P,dir,x0)?lo=md:hi=md}return lo/DEG};
+ const ap=bis(pts.filter(p=>p[0]<0),-1,0),dp=bis(pts.filter(p=>p[0]>v.L),1,v.L);
+ let bo=180;for(const [x,z] of pts)if(x>0&&x<v.L&&z>0)bo=Math.min(bo,(Math.atan2(z,x)+Math.atan2(z,v.L-x))/DEG);
+ let gmin=Infinity;for(const c of S.comps){if(c.vis)gmin=Math.min(gmin,lowY(obbOf(meshes[c.id]))*1000)}
+ return {ap,dp,bo,gmin}}
+
+// ---------- UI: ライブラリ・一覧 ----------
+function renderLib(){$('#lib').innerHTML=LIB.map(p0=>{const p={...p0,...(PRESETS[S.cls]?.lib?.[p0.k]||{})};return `<button data-k="${p.k}"><span class="lico" style="color:${CATS[p.cat].c}">${partIcon(p.k,p.cat)}</span><span>${esc(p.n)}<small>${p.L}×${p.W}×${p.H} mm・${p.m} kg${p.hv?'・HV':''}</small></span></button>`}).join('')}
+$('#lib').onclick=e=>{const b=e.target.closest('button');if(!b||simOn)return;snapshot();
+ const c=mk(b.dataset.k,Math.round(S.veh.L/2),0,900);c.name=uniqName(c.name);S.comps.push(c);sel=c.id;rebuildComps();refresh();setTab('prop');toast(`${c.name} を追加しました。ドラッグで配置してください`)};
+function uniqName(n){if(!S.comps.some(c=>c.name===n))return n;let i=2;while(S.comps.some(c=>c.name===`${n} ${i}`))i++;return `${n} ${i}`}
+function renderList(){
+ $('#cnt').textContent=`${S.comps.length}点`;
+ $('#list').innerHTML=S.comps.length?S.comps.map(c=>{const l=lastA.st[c.id]||'ok';return `<li data-id="${esc(c.id)}" class="${c.id===sel?'sel':''}"><span class="dot ${l==='ok'?'':l}"></span><span class="nm">${esc(c.name)}<small>${fx(c.m,c.m%1?1:0)} kg・${esc(CATS[c.cat]?.n||'')}${c.hv?'・HV':''}</small></span><button class="eye" data-eye="${esc(c.id)}" aria-label="表示切替">${c.vis?'表示':'非表示'}</button></li>`}).join(''):'<li class="empty">部品がありません。上のライブラリから追加してください。</li>';
+}
+$('#list').onclick=e=>{const eb=e.target.closest('[data-eye]');if(eb){const c=S.comps.find(x=>x.id===eb.dataset.eye);snapshot();c.vis=!c.vis;syncMesh(c);refresh();return}
+ const li=e.target.closest('li[data-id]');if(li)select(li.dataset.id,true)};
+function select(id,focus){sel=id;if(id&&meshes[id]&&!simOn)tc.attach(meshes[id]);else tc.detach();
+ if(focus&&id&&tab!=='prop')setTab('prop');refresh()}
+
+// ---------- UI: プロパティ ----------
+const PF=[['L','長さ X','mm'],['W','幅 Y','mm'],['H','高さ Z','mm'],['m','質量','kg'],['x','位置 X','mm'],['y','位置 Y','mm'],['z','位置 Z（中心）','mm'],['clr','必要すき間','mm'],['rz','ヨー','°'],['ry','ピッチ','°'],['rx','ロール','°']];
+function renderProp(){const p=$('#p-prop'),c=S.comps.find(x=>x.id===sel);
+ if(!c){p.innerHTML=`<p class="empty">3Dビューか左の一覧で部品を選ぶと、寸法・位置・質量を編集できます。<br><br>キー操作: W 移動 / E 回転 / D 複製 / Delete 削除 / F 選択部品にズーム / L 部品名の表示切替 / Ctrl+Z 元に戻す</p>`;return}
+ const mc=lastA.minC[c.id],st=lastA.st[c.id]||'ok';
+ const ob=obbOf(meshes[c.id]);const bz=lowY(ob)*1000;
+ p.innerHTML=`<div class="fg">
+  <label class="full">名称<input id="f_name" value="${esc(c.name)}"></label>
+  <label>区分<select id="f_cat">${Object.entries(CATS).map(([k,o])=>`<option value="${k}" ${k===c.cat?'selected':''}>${o.n}</option>`).join('')}</select></label>
+  <label>高電圧<select id="f_hv"><option value="1" ${c.hv?'selected':''}>HV部品</option><option value="0" ${c.hv?'':'selected'}>非HV</option></select></label>
+  ${PF.map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" id="f_${k}" value="${c[k]}" step="${u==='°'?1:u==='kg'?0.5:5}"><i>${u}</i></div></label>`).join('')}
+ </div>
+ <div class="stat"><span>状態</span><b style="color:${st==='e'?'var(--err)':st==='w'?'var(--warn)':'var(--okc)'}">${st==='e'?'干渉あり':st==='w'?'要注意':'問題なし'}</b></div>
+ <div class="stat"><span>最も近い相手</span><span class="num">${mc?esc(mc.w)+'　'+fx(mc.d)+' mm':'—'}</span></div>
+ <div class="stat"><span>最下点（地上高）</span><span class="num">${fx(bz)} mm</span></div>
+ <div class="stat"><span>前軸 / 後軸への荷重分担</span><span class="num">${fx((1-c.x/S.veh.L)*c.m,1)} / ${fx(c.x/S.veh.L*c.m,1)} kg</span></div>
+ <div class="row"><button class="btn" id="pDup">複製</button><button class="btn" id="pMir">左右反転位置へ複製</button><button class="btn" id="pDrop">地上高基準まで下げる</button><button class="btn" id="pDel" style="color:var(--err)">削除</button></div>`;
+ p.querySelectorAll('input,select').forEach(el=>el.addEventListener('change',()=>{snapshot();const k=el.id.slice(2);
+  if(k==='name')c.name=el.value||'部品';else if(k==='cat')c.cat=el.value;else if(k==='hv')c.hv=el.value==='1';else{const n=parseFloat(el.value);if(Number.isFinite(n))c[k]=['L','W','H','m'].includes(k)?Math.max(n,k==='m'?0:1):n}
+  syncMesh(c);refresh()}));
+ $('#pDup').onclick=()=>dup(c,false);$('#pMir').onclick=()=>dup(c,true);$('#pDel').onclick=()=>del(c.id);
+ $('#pDrop').onclick=()=>{snapshot();c.z=Math.round(c.z+(S.veh.gcReq-bz));syncMesh(c);refresh()};
+}
+function dup(c,mir){snapshot();const n={...c,id:nid(),name:uniqName(c.name),x:mir?c.x:c.x+100,y:mir?-c.y:c.y+100,rz:mir?-c.rz:c.rz,rx:mir?-c.rx:c.rx};S.comps.push(n);sel=n.id;rebuildComps();refresh()}
+function del(id){snapshot();S.comps=S.comps.filter(c=>c.id!==id);if(sel===id)sel=null;rebuildComps();refresh()}
+
+// ---------- UI: 干渉 ----------
+function renderIss(){const {iss,minC}=lastA,e=iss.filter(i=>i.l==='e').length,w=iss.length-e;
+ $('#sum').innerHTML=simOn?'<span class="pill">シミュレーション中</span>':(e?`<span class="pill e">干渉 ${e}</span>`:'')+(w?`<span class="pill w">注意 ${w}</span>`:'')+(!e&&!w?'<span class="pill o">干渉なし</span>':'');
+ const rows=S.comps.filter(c=>c.vis).map(c=>({c,m:minC[c.id]})).sort((a,b)=>(a.m?.d??1e9)-(b.m?.d??1e9));
+ $('#p-iss').innerHTML=`<p class="msg" style="margin-top:0">部品同士、タイヤ（前輪は操舵 ±${S.veh.steer}°×ストローク +${S.veh.jnc}/−${S.veh.reb} mm の全組合せ）、室内空間、衝突変形ゾーン、地上高、車両外形をチェックしています。部品は直方体として扱います。</p>
+ ${iss.length?`<ul class="iss">${iss.map((i,n)=>`<li class="${i.l}" data-n="${n}"><b>${esc(i.t)}</b><span>${esc(i.d)}</span></li>`).join('')}</ul>`:'<p class="empty">干渉・注意事項はありません。</p>'}
+ <h3>部品ごとの最小すき間</h3>
+ <table class="stack"><thead><tr><th>部品</th><th>最も近い相手</th><th class="r">すき間</th></tr></thead><tbody>
+ ${rows.map(r=>`<tr><td>${esc(r.c.name)}</td><td>${esc(r.m?.w||'—')}</td><td class="r num ${r.m&&r.m.d<0?'up':''}">${r.m?fx(r.m.d)+' mm':'—'}</td></tr>`).join('')}</tbody></table>`;
+ $('#p-iss').querySelectorAll('li[data-n]').forEach(li=>li.onclick=()=>{const i=iss[+li.dataset.n];select(i.ids[0],false);focusSel()});
+}
+
+// ---------- UI: 車両運動 ----------
+function renderDyn(){const d=dyn(),an=angles(),b=baseline;
+ const row=(l,k,u,dp,val=d[k],better)=>{let dl='';if(b&&Number.isFinite(b[k])&&Number.isFinite(val)){const df=val-b[k];if(Math.abs(df)>=0.5*10**-dp){const cls=better?(Math.sign(df)===better?'dn':'up'):'';dl=`<span class="${cls}">${df>0?'+':''}${fx(df,dp)}</span>`}}
+  return `<tr><td>${l}</td><td class="r num">${fx(val,dp)} <small>${u}</small></td><td class="d num">${dl}</td></tr>`};
+ const grp=t=>`<tr class="grp"><td colspan="3">${t}</td></tr>`;
+ Object.assign(d,{ap:an.ap,dp:an.dp,bo:an.bo,gmin:an.gmin});
+ const notes=[];
+ if(d.front<45||d.front>58)notes.push(['w',`前軸荷重 ${fx(d.front,1)}%。一般的な目安（48〜55%）から外れています。`]);else notes.push(['o',`前軸荷重 ${fx(d.front,1)}%。前後バランスは良好な範囲です。`]);
+ if(Math.abs(d.ycg)>10)notes.push(['w',`重心が${d.ycg>0?'右':'左'}に ${fx(Math.abs(d.ycg))} mm 偏っています。左右の輪荷重差は ${fx(Math.abs(d.left-50)*2,1)}%。`]);
+ if(d.ssf<1.2)notes.push(['e',`静的安定係数 ${fx(d.ssf,2)}。横転しきい値が低く、重量物を下げる必要があります。`]);
+ if(d.Kus<0)notes.push(['e',`スタビリティファクタが負（オーバーステア）。臨界速度 ${fx(d.vcr)} km/h。重心を前へ移すかリアのコーナリングパワーを上げてください。`]);
+ else if(d.Kus<0.5)notes.push(['w',`ステア特性がニュートラルに近い（${fx(d.Kus,2)} °/G）。限界域で不安定になりやすい傾向。`]);
+ else if(d.Kus>4)notes.push(['w',`アンダーステアが強め（${fx(d.Kus,2)} °/G）。回頭性が鈍くなります。`]);
+ if(d.fR<d.fF)notes.push(['w',`リアのばね上固有振動数（${fx(d.fR,2)} Hz）がフロント（${fx(d.fF,2)} Hz）より低く、ピッチングが出やすい組合せです（リアを約1割高くするのが一般的）。`]);
+ if(d.rollG>5)notes.push(['w',`ロール勾配 ${fx(d.rollG,1)} °/G は大きめ。スタビライザー強化を検討。`]);
+ if(d.innerF08<0||d.innerR08<0)notes.push(['e','横0.8G旋回で内輪が浮き上がる計算です。']);
+ if(d.zeta<.5)notes.push(['w',`${fx(d.V*3.6)} km/h でのヨー減衰比 ${fx(d.zeta,2)}。収束がやや遅い。`]);
+ if(an.gmin<S.veh.gcReq)notes.push(['w',`部品の最低地上高 ${fx(an.gmin)} mm が基準 ${S.veh.gcReq} mm を下回っています。`]);
+ const cats=Object.entries(d.byCat).sort((x,y)=>y[1]-x[1]),mx=Math.max(...cats.map(x=>x[1]),1);
+ $('#p-dyn').innerHTML=`<div class="fig" id="cfig"></div>
+ <div class="row" style="margin-top:8px"><button class="btn" id="bBase">${b?'比較基準を更新':'現在を比較基準に保存'}</button>${b?'<button class="btn" id="bBaseX">比較をやめる</button>':''}</div>
+ ${b?'<p class="msg">右列は比較基準からの差。緑は改善、赤は悪化の方向です。</p>':'<p class="msg">比較基準を保存すると、配置を変えたときの各指標の差が表示されます。</p>'}
+ <ul class="notes">${notes.map(n=>`<li class="${n[0]}">${esc(n[1])}</li>`).join('')}</ul>
+ <table style="margin-top:10px"><tbody>
+ ${grp('質量・重心')}${row('車両総質量','m','kg',0)}${row('うちEV部品','mc','kg',0)}${row('重心 X（前軸から後方）','xcg','mm',0)}${row('重心 Y（右+）','ycg','mm',0)}${row('重心高','zcg','mm',0,d.zcg,-1)}${row('前軸荷重配分','front','%',1)}${row('左側荷重配分','left','%',1)}
+ ${grp('慣性')}${row('ヨー慣性モーメント Iz','Iz','kg·m²',0,d.Iz,-1)}${row('ロール慣性 Ix（概算）','Ix','kg·m²',0)}${row('ピッチ慣性 Iy（概算）','Iy','kg·m²',0)}
+ ${grp('転覆・荷重移動')}${row('静的安定係数 SSF (T/2h)','ssf','',2,d.ssf,1)}${row('横1G時 左右荷重移動','lat1','kg',0,d.lat1,-1)}${row('減速1G時 前後荷重移動','lon1','kg',0,d.lon1,-1)}${row('理想前輪制動配分 @0.8G','brakeF','%',1)}
+ ${grp('ロール・ピッチ・乗り心地')}${row('ロール勾配','rollG','°/G',2,d.rollG,-1)}${row('ピッチ勾配（ばね換算）','pitchG','°/G',2,d.pitchG,-1)}${row('制動ピッチ勾配（アンチダイブ込み）','pitchB','°/G',2,d.pitchB,-1)}${row('ばね上固有振動数 前','fF','Hz',2)}${row('ばね上固有振動数 後','fR','Hz',2)}
+ ${grp('操縦安定性（2輪モデル）')}${row('スタビリティ / US勾配','Kus','°/G',2)}${row(Number.isFinite(d.vch)?'特性速度':'臨界速度',Number.isFinite(d.vch)?'vch':'vcr','km/h',0)}${row(`ヨー固有振動数 @${fx(d.V*3.6)}km/h`,'wnHz','Hz',2,d.wnHz,1)}${row('ヨー減衰比','zeta','',2,d.zeta,1)}${row('ヨーレートゲイン','gain','1/s',2)}
+ ${grp('US勾配の内訳（K&C込み）')}${row('タイヤ・軸重','KusT','°/G',2)}${row('ロールステア','kRS','°/G',2)}${row('横力コンプライアンスステア','kCS','°/G',2)}${row('SAT × 操舵系剛性','kSAT','°/G',2)}${row('キャンバー（ロール＋キャンバー変化）','kCam','°/G',2)}
+ ${grp(`トラクション（μ=${S.veh.fr}）`)}${row('後輪駆動 加速限界','axR','G',2,d.axR,1)}${row('前輪駆動 加速限界','axF','G',2,d.axF,1)}
+ ${grp('走破性（部品・バンパー下端から概算）')}${row('アプローチアングル','ap','°',1,d.ap,1)}${row('ランプブレークオーバー（保守側）','bo','°',1,d.bo,1)}${row('デパーチャーアングル','dp','°',1,d.dp,1)}${row('部品の最低地上高','gmin','mm',0,d.gmin,1)}
+ </tbody></table>
+ <h3>EV部品の質量内訳</h3>
+ <div class="bars">${cats.map(([k,v])=>`<div><span>${CATS[k]?.n||k}</span><em style="width:${v/mx*100}%;background:${CATS[k]?.c}"></em><span class="r num">${fx(v)} kg</span></div>`).join('')||'<p class="msg">EV部品がありません</p>'}</div>
+ <details><summary>計算モデルについて</summary><p class="msg">重心はベース車体（EV部品を除く質量・重心は「車両設定」で指定）と各部品の点質量から合成。慣性は部品を均質な直方体として平行軸の定理で合成（部品の回転は無視）。ロール勾配はばね上質量・ロールセンター高さ・ばね/スタビ剛性から、ステア特性は等価2輪モデル（前後のコーナリングパワーと軸重）に、K&C（ロールステア・横力コンプライアンス・セルフアライニングトルクと操舵系剛性・キャンバー）の寄与を等価コンプライアンスとして加えて求めています。走破性は直線のランプを当てたときの幾何計算です。</p></details>`;
+ drawCorner(d);
+ $('#bBase').onclick=saveBaseline;
+ $('#bBaseX')&&($('#bBaseX').onclick=()=>{baseline=null;try{localStorage.removeItem(KEY+'.base')}catch(e){}cmpOptions();refresh()});
+}
+function drawCorner(d){const f=$('#cfig');if(!f)return;const s=document.createElementNS('http://www.w3.org/2000/svg','svg');f.innerHTML='';f.appendChild(s);
+ const draw=()=>{const W=f.clientWidth,H=f.clientHeight;if(!W)return;const v=S.veh,pad=44;
+  const sc=Math.min((W-2*pad)/v.T*.62,(H-2*pad-20)/v.L);const cx=W/2,y0=pad+6,X=x=>y0+x*sc,Y=y=>cx+y*sc;
+  const tot=d.m*G/4,c=d.cor,ink='currentColor';
+  const tire=(n,x,y)=>{const k=c[n]/tot,r=clamp(14*Math.sqrt(k),8,26);const lx=Y(y)+(y<0?-1:1)*(r+8);
+   return `<rect x="${Y(y)-9}" y="${X(x)-22}" width="18" height="44" rx="5" fill="none" stroke="${ink}" opacity=".35"/><circle cx="${Y(y)}" cy="${X(x)}" r="${r}" fill="#b8f5d0" stroke="#111" stroke-width="1.5"/>
+   <text x="${lx}" y="${X(x)-2}" text-anchor="${y<0?'end':'start'}" font-size="14" font-weight="700" fill="${ink}" font-family="Space Grotesk">${fx(c[n]/G)} kg</text>
+   <text x="${lx}" y="${X(x)+14}" text-anchor="${y<0?'end':'start'}" font-size="11" fill="${ink}" opacity=".6">${n} ${fx(c[n]/(d.m*G)*100,1)}%</text>`};
+  const cg=[X(d.xcg),Y(d.ycg)],bg=baseline?._cg;
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  s.innerHTML=`<rect x="${Y(-v.Wd/2)}" y="${X(-v.fo)}" width="${v.Wd*sc}" height="${v.OL*sc}" rx="${300*sc}" fill="none" stroke="${ink}" opacity=".18" stroke-dasharray="4 4"/>
+  <line x1="${Y(-v.T/2)}" y1="${X(0)}" x2="${Y(v.T/2)}" y2="${X(0)}" stroke="${ink}" opacity=".4"/><line x1="${Y(-v.T/2)}" y1="${X(v.L)}" x2="${Y(v.T/2)}" y2="${X(v.L)}" stroke="${ink}" opacity=".4"/>
+  <line x1="${cx}" y1="${X(0)}" x2="${cx}" y2="${X(v.L)}" stroke="${ink}" opacity=".25"/>
+  ${tire('FL',0,-v.T/2)}${tire('FR',0,v.T/2)}${tire('RL',v.L,-v.T/2)}${tire('RR',v.L,v.T/2)}
+  ${bg?`<circle cx="${Y(bg[1])}" cy="${X(bg[0])}" r="6" fill="none" stroke="${ink}" stroke-dasharray="2 2"/>`:''}
+  <circle cx="${cg[1]}" cy="${cg[0]}" r="7" fill="#111" stroke="#b8f5d0" stroke-width="2"/>
+  <text x="${cg[1]+12}" y="${cg[0]+4}" font-size="12" fill="${ink}" font-weight="600">重心</text>
+  <text x="${cx}" y="${H-12}" text-anchor="middle" font-size="12" fill="${ink}" opacity=".65">輪荷重（静的）・前 ${fx(d.front,1)}% / 後 ${fx(100-d.front,1)}%</text>
+  <text x="${cx}" y="${X(-v.fo)-8}" text-anchor="middle" font-size="11" fill="${ink}" opacity=".5">前</text>`};
+ draw();if(drawCorner.ro)drawCorner.ro.disconnect();drawCorner.ro=new ResizeObserver(draw);drawCorner.ro.observe(f)}
+
+// ---------- UI: 車両設定 ----------
+const VF=[['寸法',[['L','ホイールベース','mm'],['T','トレッド','mm'],['OL','全長','mm'],['fo','フロントオーバーハング','mm'],['Wd','全幅','mm'],['Ht','全高','mm'],['gc','ボディ最低地上高','mm'],['tr','タイヤ半径','mm'],['tw','タイヤ幅','mm']]],
+ ['サスペンション・操舵',[['steer','最大舵角','°'],['jnc','バンプストローク','mm'],['reb','リバウンドストローク','mm'],['kf','ホイールレート 前','N/mm'],['kr','ホイールレート 後','N/mm'],['arb','スタビ ロール剛性','Nm/°'],['arbF','スタビ前配分','0-1'],['rch','ロールセンター高','mm'],['mu','ばね下質量/輪','kg'],['zeta','ダンパー減衰比','-'],['kt','タイヤ縦ばね','N/mm'],['ko','キングピンオフセット','mm']]],
+ ['タイヤ特性',[['Cf','CP 前（1輪）','N/rad'],['Cr','CP 後（1輪）','N/rad'],['fr','路面摩擦係数 μ',''],['sig','緩和長','m']]],
+ ['パワートレイン・ブレーキ・空力（EVの出力・トルクは前後のモーター）',[['pF','前モーター出力','kW'],['tqF','前輪軸トルク','Nm'],['pR','後モーター出力','kW'],['tqR','後輪軸トルク','Nm'],['bF','前輪制動配分','0-1'],['CdA','CdA','m²'],['ClA','ダウンフォース ClA','m²'],['clF','ダウンフォース前配分','0-1'],['It','車輪慣性/輪','kg·m²'],['vmax','最高速','km/h'],['rgG','アクセルオフの回生・エンジンブレーキ','G'],['rgP','回生の最大電力','kW'],['etaM','モーター効率（電費用）','-']]],
+ ['K&C（サスペンション特性）・ボディ剛性',[['cam0F','静的キャンバー 前','°'],['cam0R','静的キャンバー 後','°'],['cgF','キャンバー変化 前（バンプ）','°/100mm'],['cgR','キャンバー変化 後（バンプ）','°/100mm'],['toeF','静的トー 前（イン+）','°'],['toeR','静的トー 後（イン+）','°'],['bsF','バンプステア 前（トーイン+）','°/100mm'],['bsR','バンプステア 後（トーイン+）','°/100mm'],['csF','横力コンプラ 前（トーアウト+）','°/kN'],['csR','横力コンプラ 後（トーイン+）','°/kN'],['Ks','操舵系剛性（1輪）','Nm/°'],['tp','ニューマチックトレール','mm'],['mt','キャスタートレール','mm'],['adF','アンチダイブ 前','0-1'],['adR','アンチリフト/スクオット 後','0-1'],['Ktw','ボディねじり剛性','Nm/°']]],
+ ['ベース車体（EV部品を除く）',[['m0','質量','kg'],['x0','重心 X','mm'],['h0','重心高','mm'],['Iz0','ヨー慣性','kg·m²']]],
+ ['判定基準・ゾーン',[['gcReq','部品の地上高基準','mm'],['tireClr','タイヤとの必要すき間','mm'],['crF','前方クラッシュ長','mm'],['crR','後方クラッシュ長','mm'],['crS','側面クラッシュ幅','mm'],['cx1','室内 前端X','mm'],['cx2','室内 後端X','mm'],['cz1','室内 床面Z','mm'],['cz2','室内 天井Z','mm'],['cw','室内 幅','mm']]]];
+let imp={obj:null,unit:1000,rx:0,ry:0,rz:0,op:.35,ox:0,oy:0,oz:0};
+function ptHtml(){const v=S.veh,ice=S.ice||{},drv=driveAxles(S);
+ return `<h3>パワートレイン形式・駆動輪</h3><div class="fg"><label>形式<select id="vPt"><option value="ev" ${v.pt!=='ice'?'selected':''}>EV（モーター）</option><option value="ice" ${v.pt==='ice'?'selected':''}>エンジン車（変速機つき）</option></select></label>
+ <label>駆動輪<select id="vDrv">${[['auto','駆動ユニットの配置で決める'],['F','前輪'],['R','後輪'],['AWD','4輪']].map(([k,n])=>`<option value="${k}" ${v.drv===k?'selected':''}>${n}</option>`).join('')}</select></label>
+ ${v.pt==='ice'?[['final','最終減速比',''],['redline','レブリミット','rpm'],['scale','トルクの倍率（カーブの形はそのまま）','倍'],['eta','駆動系の効率','-']].map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" data-ice="${k}" value="${ice[k]??1}" step="any"><i>${u}</i></div></label>`).join('')+`<label class="full">ギア比（カンマ区切り）<input id="vGears" class="inp" value="${(ice.gears||[]).join(', ')}"></label>`:''}
+ </div><p class="msg">いまの駆動：${drv[0]&&drv[1]?'4輪':drv[0]?'前輪':drv[1]?'後輪':'駆動なし（駆動ユニットがありません）'}${v.pt==='ice'?'。エンジン車ではEVの出力・トルクの欄は使いません':''}</p>`}
+function bindPt(){$('#vPt').onchange=e=>{snapshot();S.veh.pt=e.target.value;normalize(S);if(S.veh.pt==='ice'&&S.veh.drv==='auto')S.veh.drv='R';refresh();renderVeh()};
+ $('#vDrv').onchange=e=>{snapshot();S.veh.drv=e.target.value;refresh();renderVeh()};
+ $$('#p-veh [data-ice]').forEach(el=>el.onchange=()=>{const n=parseFloat(el.value);if(!Number.isFinite(n))return;snapshot();S.ice[el.dataset.ice]=n;refresh()});
+ const g=$('#vGears');if(g)g.onchange=e=>{const a=e.target.value.split(/[,\s]+/).map(Number).filter(x=>x>0);if(!a.length)return;snapshot();S.ice.gears=a;refresh()}}
+function renderVeh(){const v=S.veh;
+ $('#p-veh').innerHTML=`<h3 style="margin-top:0">車両3Dモデルの取り込み</h3>
+ <p class="msg" style="margin-top:0">手元の車両データ（.glb / .stl / .obj）を読み込むと、ボディの代わりに参照形状として表示します。データはこのブラウザ内だけで処理され、保存はされません。</p>
+ <div class="fg"><label class="full">ファイル<input type="file" id="iFile" accept=".glb,.gltf,.stl,.obj"></label>
+  <label>単位<select id="iUnit"><option value="1000">mm</option><option value="1">m</option><option value="39.37">inch</option></select></label>
+  <label>不透明度<input type="range" id="iOp" min="0.05" max="1" step="0.05" value="${imp.op}"></label>
+ </div>
+ <div class="row"><button class="btn" data-r="rx">X軸 90°回転</button><button class="btn" data-r="ry">上下軸 90°回転</button><button class="btn" data-r="rz">Y軸 90°回転</button><button class="btn" id="iFit">前端・接地に合わせる</button><button class="btn" id="iDim">寸法を車両設定へ反映</button><button class="btn" id="iClr">モデルを外す</button></div>
+ <div class="fg" style="margin-top:8px"><label>微調整 X<div class="u"><input type="number" id="iox" value="${imp.ox}" step="10"><i>mm</i></div></label><label>微調整 Z<div class="u"><input type="number" id="ioz" value="${imp.oz}" step="10"><i>mm</i></div></label></div>
+ <p class="msg" id="iMsg">${imp.obj?'モデルを表示中':'モデル未読込（簡易ボディを表示中）'}</p>
+ ${ptHtml()}
+ ${VF.map(([g,fs])=>`<h3>${g}</h3><div class="fg">${fs.map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" data-k="${k}" value="${v[k]}" step="any"><i>${u}</i></div></label>`).join('')}</div>`).join('')}
+ <div class="row"><button class="btn" id="vReset">車両設定を初期値に戻す</button></div>`;
+ $('#p-veh').querySelectorAll('input[data-k]').forEach(el=>el.onchange=()=>{const n=parseFloat(el.value);if(!Number.isFinite(n))return;snapshot();S.veh[el.dataset.k]=n;buildVehicle();refresh()});
+ $('#vReset').onclick=()=>{snapshot();restore(JSON.stringify(defaults(S.cls)));toast('この車格のプリセットに戻しました（部品配置も含む。元に戻す可）')};
+ bindPt();
+ $('#iUnit').value=String(imp.unit);
+ $('#iFile').onchange=e=>loadModel(e.target.files[0]);
+ $('#iUnit').onchange=e=>{imp.unit=+e.target.value;placeModel(true)};
+ $('#iOp').oninput=e=>{imp.op=+e.target.value;applyBody()};
+ $('#p-veh').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{imp[b.dataset.r]=(imp[b.dataset.r]+90)%360;placeModel(true)});
+ $('#iFit').onclick=()=>placeModel(true);
+ $('#iox').onchange=e=>{imp.ox=+e.target.value||0;placeModel(false)};$('#ioz').onchange=e=>{imp.oz=+e.target.value||0;placeModel(false)};
+ $('#iClr').onclick=()=>{disposeG(impG);imp.obj=null;applyBody();renderVeh()};
+ $('#iDim').onclick=()=>{if(!imp.obj)return toast('先にモデルを読み込んでください');const bb=new THREE.Box3().setFromObject(impG),sz=bb.getSize(new V3());snapshot();S.veh.OL=Math.round(sz.x*1000);S.veh.Wd=Math.round(sz.z*1000);S.veh.Ht=Math.round(sz.y*1000);buildVehicle();refresh();toast('全長・全幅・全高を反映しました')};
+}
+function loadModel(file){if(!file)return;const name=file.name.toLowerCase(),rd=new FileReader();$('#iMsg').textContent='読み込み中…';
+ const done=o=>{disposeG(impG);const mat=new THREE.MeshStandardMaterial({color:0xaab6b3,transparent:true,opacity:imp.op,depthWrite:false,side:THREE.DoubleSide,roughness:.5});
+  o.traverse(x=>{if(x.isMesh){x.material=mat}});imp.obj=o;imp.rx=imp.ry=imp.rz=0;imp.ox=imp.oz=0;impG.add(o);placeModel(true);applyBody();$('#iMsg').textContent=`${file.name} を表示中。向きが違う場合は回転ボタンで合わせてください。`};
+ const fail=e=>{$('#iMsg').textContent='読み込めませんでした: '+(e?.message||e)};
+ rd.onerror=fail;
+ if(name.endsWith('.obj')){rd.onload=()=>{try{done(new OBJLoader().parse(rd.result))}catch(e){fail(e)}};rd.readAsText(file)}
+ else{rd.onload=()=>{try{if(name.endsWith('.stl')){const g=new STLLoader().parse(rd.result);done(new THREE.Mesh(g))}
+  else new GLTFLoader().parse(rd.result,'',g=>done(g.scene),fail)}catch(e){fail(e)}};rd.readAsArrayBuffer(file)}}
+function placeModel(fit){const o=imp.obj;if(!o)return;
+ o.position.set(0,0,0);o.scale.setScalar(1/imp.unit);o.rotation.set(imp.rx*DEG,imp.ry*DEG,imp.rz*DEG);o.updateMatrixWorld(true);
+ if(fit){impG.position.set(0,0,0);impG.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(o);
+  o.position.set(-S.veh.fo/1000-bb.min.x,-bb.min.y,-(bb.min.z+bb.max.z)/2)}
+ impG.position.set(m2(imp.ox),m2(imp.oz),0)}
+
+// ---------- UI: 部品の付け替え（部品プリセット） ----------
+let PU=loadUser(localStorage);
+function partSel(sl,val){const cur=S.parts?.[sl.k];if(!cur)return val?'':(sl.none?'none':'');return cur}
+function renderParts(){const ice=S.veh.pt==='ice';
+ $('#p-parts').innerHTML=`<p class="msg" style="margin-top:0">部品ごとにプリセットを選ぶと、その場で付け替えます（元に戻す可）。「詳細パラメーター」で値を変えると「手直し中」になり、名前をつけて自作プリセットとして保存できます（このブラウザに保存）。内蔵プリセットの値は一般的な推定値で、特定の製品の値ではありません。${ice?'<br><b>エンジン車</b>では、モーター・バッテリー・回生の付け替えは走りに効きません（車両設定で形式をEVにすると効きます）。':''}</p>`+SLOTS.map(sl=>{const val=sl.read(S),sv=partSel(sl,val),opts=options(sl.k,PU),o=(id,n)=>`<option value="${id}" ${id===sv?'selected':''}>${esc(n)}</option>`;
+  return `<div class="pcard" data-slot="${sl.k}"><h3 class="ph">${partIcon(sl.k)}${sl.n}</h3>
+  <select class="inp" data-pick>${sv===''?o('',val?'車種の標準（いまの値）':'—'):''}${sv==='custom'?o('custom','手直し中（未保存）'):''}${sl.none?o('none',sl.none):''}
+   <optgroup label="内蔵プリセット（推定値）">${opts.filter(x=>!x.user).map(x=>o(x.id,x.n)).join('')}</optgroup>
+   ${opts.some(x=>x.user)?`<optgroup label="自作プリセット">${opts.filter(x=>x.user).map(x=>o(x.id,x.n)).join('')}</optgroup>`:''}</select>
+  ${sl.k==='motc'&&!S.veh.mc&&mcFitted(S).length?`<p class="msg" style="margin:4px 0">車種の標準は、公表値（最大トルク・最大出力・最高速・電池電圧）に合うように軸ごとに逆算した値です（推定）。${mcFitted(S).map(a=>`${a.n}：ψm ${fx(a.mc.psi,1)} mWb・Ld ${fx(a.mc.ld,3)}／Lq ${fx(a.mc.lq,3)} mH・Rs ${fx(a.mc.rs,1)} mΩ・Imax ${fx(a.mc.imax)} A・${fx(a.mc.vnom)} V`).join('／')}。下の値を変えると、前後とも同じ設計（台数で換算）になります。</p>`:''}
+  ${val?`<details ${sv==='custom'?'open':''}><summary>詳細パラメーター</summary><div class="fg">${sl.f.map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" data-pk="${k}" value="${val[k]}" step="any"><i>${u}</i></div></label>`).join('')}</div>
+   <div class="row"><input class="inp" data-pname placeholder="自作プリセットの名前" style="flex:1;min-width:140px;width:auto"><button class="btn" data-psave>保存</button>${String(sv).startsWith('u:')?'<button class="btn" data-pdel>この自作プリセットを削除</button>':''}</div></details>`:''}</div>`}).join('')+`<div class="pcard"><h3 class="ph">自作プリセットの書き出し・読み込み</h3><p class="msg" style="margin:0 0 6px">自作の部品プリセットをファイル（JSON）に書き出して、別の端末やブラウザで読み込めます。名前が同じものは上書きします。車まるごとの保存は上の車種一覧の「自作の車」から。</p>
+  <div class="row" style="margin:0"><button class="btn" id="pExp">部品プリセットを書き出す</button><button class="btn" id="pImp">ファイルから読み込む</button></div></div>`;
+ $('#pExp').onclick=()=>exportPresets(false);$('#pImp').onclick=()=>importPresets();
+ $$('#p-parts .pcard[data-slot]').forEach(card=>{const k=card.dataset.slot,sl=SLOTS.find(x=>x.k===k);
+  const go=(id,vals,label)=>{const m0=dyn().m;snapshot();if(!applyPart(S,k,id,PU,vals))return toast('プリセットが見つかりません');restore(JSON.stringify(S));toast(`${sl.n}：${label}（総質量 ${fx(m0)} → ${fx(dyn().m)} kg）`)};
+  card.querySelector('[data-pick]').onchange=e=>{const id=e.target.value;if(simOn){renderParts();return toast('走行中は付け替えできません')}if(!id||id==='custom')return;
+   go(id,null,id==='none'?'外しました':`${findOpt(k,id,PU)?.n} に付け替え`)};
+  card.querySelectorAll('[data-pk]').forEach(el=>el.onchange=()=>{if(simOn)return;const vals={};for(const i of card.querySelectorAll('[data-pk]')){const n=parseFloat(i.value);if(!Number.isFinite(n))return toast('数値を入れてください');vals[i.dataset.pk]=n}go('custom',vals,'値を手直し')});
+  const sb=card.querySelector('[data-psave]');if(sb)sb.onclick=()=>{const vals=sl.read(S);if(!vals)return;const n=(card.querySelector('[data-pname]').value.trim()||`自作 ${new Date().toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`).slice(0,40);
+   const L=(PU[k]||[]).filter(p=>p.n!==n),id=Date.now().toString(36);L.push({id,n,v:vals});PU[k]=L;saveUser(localStorage,PU);(S.parts||={})[k]='u:'+id;save();renderParts();toast(`「${n}」を${sl.n}の自作プリセットに保存しました`)};
+  const db=card.querySelector('[data-pdel]');if(db)db.onclick=()=>{const id=String(S.parts[k]).slice(2);PU[k]=(PU[k]||[]).filter(p=>p.id!==id);saveUser(localStorage,PU);S.parts[k]='custom';save();renderParts();toast('自作プリセットを削除しました（いまの値はそのまま）')};
+ })}
+
+// ---------- 設定値と3Dの連動：欄に触れると、その値が指す部品・寸法を3Dで示す ----------
+const hintG=new THREE.Group();scene.add(hintG);let hintKey=null,hintT=0;
+const HINT_COL=0xe0218a;   // 判定ゾーン（橙）と区別するため赤紫
+const P3=(X,Y,Z)=>new V3(m2(X),m2(Z),-m2(Y));
+const HDESC={L:'ホイールベース：前輪の中心から後輪の中心までの距離',T:'トレッド：左右のタイヤの中心どうしの距離',OL:'全長：車の前端から後端まで',fo:'フロントオーバーハング：車の前端から前輪の中心まで',Wd:'全幅：車体のいちばん広いところ',Ht:'全高：地面から屋根まで',gc:'ボディ最低地上高：地面から車体の底まで',tr:'タイヤ半径：地面からホイールの中心まで',tw:'タイヤ幅：トレッド面の幅',
+ steer:'最大舵角：前輪がいちばん切れたときの角度（光っている前輪）',jnc:'バンプストローク：車輪が上へ動ける量',reb:'リバウンドストローク：車輪が下へ動ける量',kf:'前輪のばね（車輪の位置で見た硬さ）',kr:'後輪のばね（車輪の位置で見た硬さ）',arb:'スタビライザー：左右の車輪をつなぐねじりばね（ロールを抑える）',arbF:'スタビの前後の分け方（1＝前だけ）',rch:'ロールセンター高：車体が傾くときの回転の中心の高さ',mu:'ばね下質量：車輪・ブレーキ・アームなど、ばねより下の重さ（1輪）',zeta:'ダンパーの効き（減衰比）',
+ Cf:'前タイヤのコーナリングパワー：横に滑らせたときの横力の出やすさ',Cr:'後タイヤのコーナリングパワー',fr:'路面とタイヤの摩擦係数 μ（グリップの上限）',sig:'緩和長：タイヤの横力が立ち上がるまでに転がる距離',
+ pF:'前モーターの最高出力（光っている前の駆動ユニット）',tqF:'前輪の軸トルク（モータートルク×減速比×伝達効率）',pR:'後モーターの最高出力（光っている後の駆動ユニット）',tqR:'後輪の軸トルク',bF:'ブレーキの前輪の受け持ち（0〜1）',CdA:'空気抵抗：抗力係数×前面投影面積',ClA:'ダウンフォース：揚力係数×面積（速度の2乗で車を押しつける）',clF:'ダウンフォースの前輪の受け持ち（0〜1）',It:'車輪の回転の慣性（1輪）',vmax:'最高速（モーターの回転上限で決まる）',rgG:'アクセルを離したときの回生の強さ',rgP:'回生できる最大の電力',etaM:'モーター＋インバーターの効率（電費の計算用）',crr:'転がり抵抗係数',
+ m0:'ベース車体の質量（EV部品を除く）。黒い球が重心',x0:'ベース車体の重心の前後位置',h0:'ベース車体の重心の高さ',Iz0:'ベース車体のヨー慣性（回りにくさ）',
+ cam0F:'前輪の静的キャンバー（タイヤの傾き）',cam0R:'後輪の静的キャンバー',toeF:'前輪のトー（つま先の向き）',toeR:'後輪のトー',gcReq:'部品の地上高の基準：これより低い部品は警告',tireClr:'タイヤと部品の必要なすき間'};
+const SLOT_HINT={bat:['バッテリー',c=>c.cat==='bat'],fedu:['前の駆動ユニット（モーター＋減速機）',c=>c.cat==='edu'&&c.x<S.veh.L/2],redu:['後の駆動ユニット（モーター＋減速機）',c=>c.cat==='edu'&&c.x>=S.veh.L/2],
+ inv:['インバーター・回生（駆動ユニットに内蔵として表示）',c=>c.cat==='edu'],obc:['車載充電器（OBC）',c=>c.cat==='pe'&&/OBC/.test(c.name)],motc:['モーター（インバーター計算用の定数）',c=>c.cat==='edu'],cool:['冷却系（ラジエーター・チラーと駆動ユニット）',c=>c.cat==='th'||c.cat==='edu']};
+function hintClear(){hintG.clear();hintKey=null;$('#hintCap').hidden=true}
+function hintBox(o){const b=new THREE.Box3().setFromObject(o);if(b.isEmpty())return;b.expandByScalar(.02);const h=new THREE.Box3Helper(b,HINT_COL);h.material.depthTest=false;h.material.transparent=true;h.renderOrder=10;hintG.add(h)}
+function hintDim(a,b,lb){const g=new THREE.BufferGeometry().setFromPoints([a,b]),m=new THREE.LineBasicMaterial({color:HINT_COL,depthTest:false,transparent:true});const l=new THREE.Line(g,m);l.renderOrder=11;hintG.add(l);
+ const d=b.clone().sub(a),n=d.length()>0?d.clone().normalize():new V3(1,0,0),side=Math.abs(n.y)>.9?new V3(1,0,0):new V3(0,1,0);for(const [p,s] of [[a,1],[b,-1]]){const t=new THREE.BufferGeometry().setFromPoints([p.clone().addScaledVector(side,.06),p.clone().addScaledVector(side,-.06)]);const tl=new THREE.Line(t,m);tl.renderOrder=11;hintG.add(tl)}}
+function hintShow(key,slot){if(simOn)return;const v=S.veh,ws=f=>wheelObjs.filter(f).map(w=>w.wg),comps=f=>S.comps.filter(c=>c.vis&&f(c)).map(c=>meshes[c.id]).filter(Boolean);
+ hintG.clear();let objs=[],txt='',dims=[];const y0=-v.Wd/2-250,F=key&&/F$/.test(key),R=key&&/R$/.test(key);
+ if(slot&&SLOT_HINT[slot]){const [n,f]=SLOT_HINT[slot];objs=comps(f);txt=n+(objs.length?'':'（いまは載っていません）')}
+ if(slot==='tire'||slot==='susp')objs=ws(()=>true),txt=slot==='tire'?'タイヤ（4輪）':'サスペンション（4輪のばね・スタビ・ダンパー）';
+ if(key){const d={L:[P3(0,y0,0),P3(v.L,y0,0)],T:[P3(0,-v.T/2,v.tr),P3(0,v.T/2,v.tr)],OL:[P3(-v.fo,y0-150,0),P3(v.OL-v.fo,y0-150,0)],fo:[P3(-v.fo,y0,0),P3(0,y0,0)],Wd:[P3(v.L/2,-v.Wd/2,v.Ht+80),P3(v.L/2,v.Wd/2,v.Ht+80)],Ht:[P3(v.OL-v.fo+120,0,0),P3(v.OL-v.fo+120,0,v.Ht)],gc:[P3(v.L/2,y0+250,0),P3(v.L/2,y0+250,v.gc)],tr:[P3(0,-v.T/2-v.tw,0),P3(0,-v.T/2-v.tw,v.tr)],kw:null}[key];
+  if(d)dims.push(d);
+  if(['tr','tw','Cf','Cr','fr','sig','mu','It','cam0F','cam0R','toeF','toeR','kf','kr','jnc','reb','zeta','steer','arb','arbF','rch','fF','fR','arbT','kt','bF','cgF','cgR','bsF','bsR'].includes(key)||/^(cam|toe|bs|cg)/.test(key))objs=ws(w=>key==='steer'||/F$|f$/.test(key)&&key!=='fr'&&key!=='sig'?w.front:/R$|r$/.test(key)&&key!=='fr'?!w.front:true);
+  if(key==='pF'||key==='tqF')objs=comps(c=>c.cat==='edu'&&c.x<v.L/2);if(key==='pR'||key==='tqR')objs=comps(c=>c.cat==='edu'&&c.x>=v.L/2);
+  if(['rgG','rgP','etaM','vmax'].includes(key))objs=comps(c=>c.cat==='edu');if(key==='CdA'||key==='ClA'||key==='clF')objs=[shellG];if(['m0','x0','h0','Iz0'].includes(key))objs=[cgMark];
+  if(['kwh'].includes(key))objs=comps(c=>c.cat==='bat');
+  const lab=document.activeElement?.closest('label')?.childNodes[0]?.textContent?.trim();txt=HDESC[key]||(txt?txt+'：'+(lab||key):(lab||key))}
+ for(const o of objs)hintBox(o);for(const [a,b] of dims)hintDim(a,b);
+ if(!objs.length&&!dims.length&&!txt){hintClear();return}
+ hintKey=key||slot;hintT=performance.now();const cap=$('#hintCap');cap.textContent=txt+(objs.length||dims.length?'':'（3Dで示すものはありません）');cap.hidden=false}
+document.addEventListener('focusin',e=>{const el=e.target;if(!el.closest?.('#p-veh,#p-parts'))return;const card=el.closest('.pcard');hintShow(el.dataset.k||el.dataset.pk||null,card?.dataset.slot||null)});
+document.addEventListener('focusout',e=>{if(!e.target.closest?.('#p-veh,#p-parts'))return;setTimeout(()=>{if(!document.activeElement?.closest?.('#p-veh,#p-parts'))hintClear()},150)});
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse')return;const lb=e.target.closest?.('#p-veh label,#p-parts .pcard');if(!lb)return;const inp=lb.querySelector('input[data-k],input[data-pk]');const card=lb.closest('.pcard');if(document.activeElement?.closest?.('#p-veh,#p-parts'))return;hintShow(lb.matches('label')?(inp?.dataset.k||inp?.dataset.pk||null):null,card?.dataset.slot||null)});
+document.addEventListener('pointerout',e=>{if(e.pointerType!=='mouse'||document.activeElement?.closest?.('#p-veh,#p-parts'))return;if(!e.relatedTarget?.closest?.('#p-veh label,#p-parts .pcard'))hintClear()});
+
+// ---------- タブ・全体更新 ----------
+let tab='prop';
+function setTab(t){tab=t;$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));renderTab()}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.t)};
+function renderTab(){if(tab==='prop')renderProp();else if(tab==='parts')renderParts();else if(tab==='iss')renderIss();else if(tab==='dyn')renderDyn();else if(tab==='veh')renderVeh()}
+function renderCG(){const d=dyn();cgMark.position.set(m2(d.xcg),m2(d.zcg),-m2(d.ycg));cgMark.getObjectByName('ln').scale.y=m2(d.zcg);
+ cgBase.visible=!!baseline;if(baseline)cgBase.position.set(m2(baseline._cg[0]),m2(baseline._cg[2]),-m2(baseline._cg[1]));
+ $('#cgbox').innerHTML=`<span>総質量</span><b>${fx(d.m)} kg</b><span>前軸配分</span><b>${fx(d.front,1)}%</b><span>重心高</span><b>${fx(d.zcg)} mm</b><span>ヨー慣性</span><b>${fx(d.Iz)}</b>`}
+function refresh(){if(!simOn){analyze();save()}renderList();renderCG();renderIss();if(tab!=='iss')renderTab()}
+$('#sV').onchange=()=>{if(tab==='dyn')renderDyn()};
+
+// ---------- 操作 ----------
+tc.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value;if(e.value)snapshot();else refresh()});
+let thr=0;tc.addEventListener('objectChange',()=>{const c=S.comps.find(x=>x.id===sel);if(!c)return;readMesh(c);const now=performance.now();if(now-thr>60){thr=now;analyze();renderCG();renderList();if(tab==='prop')renderProp()}});
+const setSnap=()=>{const on=$('#snap').checked;tc.setTranslationSnap(on?.01:null);tc.setRotationSnap(on?5*DEG:null)};setSnap();$('#snap').onchange=setSnap;
+$('#modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;setMode(b.dataset.m)};
+function setMode(m){tc.setMode(m);$$('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===m))}
+$('#tZone').onchange=e=>zoneG.visible=e.target.checked;
+const applyClip=()=>{const on=$('#tClip').checked;$('#clipX').disabled=!on;clipPlane.constant=m2(+$('#clipX').value);$('#clipV').textContent=$('#clipX').value;renderer.clippingPlanes=on?[clipPlane]:[]};
+$('#tClip').onchange=applyClip;$('#clipX').oninput=applyClip;
+$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;
+let pd=null;
+renderer.domElement.addEventListener('pointerdown',e=>{pd=[e.clientX,e.clientY]});
+renderer.domElement.addEventListener('pointerup',e=>{if(!pd||simOn)return;const moved=Math.hypot(e.clientX-pd[0],e.clientY-pd[1]);pd=null;if(moved>5||tc.dragging||tc.axis)return;
+ const r=renderer.domElement.getBoundingClientRect(),p=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+ const rc=new THREE.Raycaster();rc.setFromCamera(p,cam);const hit=rc.intersectObjects(Object.values(meshes).filter(m=>m.visible),false)[0];
+ select(hit?hit.object.userData.id:null,!!hit)});
+function focusSel(){const m=meshes[sel];if(!m)return;const p=m.getWorldPosition(new V3());const d=cam.position.clone().sub(orbit.target);orbit.target.copy(p);cam.position.copy(p).add(d.multiplyScalar(view==='persp'?.55:1));if(view!=='persp'){cam.zoom=2.2;cam.updateProjectionMatrix()}}
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select'))return;const c=S.comps.find(x=>x.id===sel);
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return}
+ if(simOn)return;
+ if(e.key==='w'||e.key==='W')setMode('translate');else if(e.key==='e'||e.key==='E')setMode('rotate');
+ else if(c&&e.key==='Delete'){e.preventDefault();del(c.id)}
+ else if(c&&(e.key==='d'||e.key==='D'))dup(c,false);
+ else if(c&&(e.key==='f'||e.key==='F'))focusSel();
+ else if(e.key==='l'||e.key==='L')setLbl(!lblOn);
+ else if(e.key==='Escape')select(null)});
+
+// ---------- 視点 ----------
+$('#views').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
+function setView(v){view=v;$$('#views button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
+ const cx=m2(S.veh.L/2),tgt=new V3(cx,.6,0);
+ if(v==='persp'){cam=pcam;pcam.up.set(0,1,0);pcam.position.set(-4.4,2.7,4.9);tgt.set(1.45,.45,0)}
+ else{cam=ocam;ocam.zoom=1;
+  if(v==='top'){ocam.up.set(0,0,-1);ocam.position.set(cx,30,0)}
+  if(v==='side'){ocam.up.set(0,1,0);ocam.position.set(cx,.6,30)}
+  if(v==='front'){ocam.up.set(0,1,0);ocam.position.set(-30,.6,0);tgt.set(0,.6,0)}}
+ orbit.object=cam;tc.camera=cam;orbit.target.copy(tgt);orbit.enableRotate=v==='persp';cam.lookAt(tgt);resize();orbit.update()}
+let movieBusy=()=>false;
+function resize(){if(movieBusy())return;const w=vp.clientWidth,h=vp.clientHeight;if(!w||!h)return;renderer.setSize(w,h);pcam.aspect=w/h;pcam.updateProjectionMatrix();
+ const span=view==='front'?1.3:view==='top'?Math.max(1.6,3.0/(w/h)):Math.max(1.3,3.0/(w/h));ocam.left=-span*w/h;ocam.right=span*w/h;ocam.top=span;ocam.bottom=-span;ocam.updateProjectionMatrix()}
+const roV=new ResizeObserver(resize);roV.observe(vp);
+
+// ---------- 走行シミュレーション（15自由度：平坦路の試験と実コース） ----------
+// 物理のワールド座標（x 東・y 北・z 上、m）→ Three.js（x, z−z0, −y）。車体の前方は Three のローカル −x。
+let phLog=null,phPts=null;// スマホの記録（D3）
+let run=null,ghost=null,simT=0,simLast=0,hist2=[],rec2=null,simMul=1,simKind='course',lastRes=null,lastCmp=null;
+const qa=new THREE.Quaternion(),qb=new THREE.Quaternion(),X1=new V3(1,0,0),Z1=new V3(0,0,1);
+$('#sCourse').innerHTML=COURSES.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+$('#sCyc').innerHTML=CYCLES.map(c=>`<option value="${c.id}">${esc(c.name+(c.note?'：'+c.note:c.id.startsWith('cs')?'（10分）':''))}</option>`).join('');
+$('#sMan').innerHTML=MANEUVERS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
+function setKind(k){simKind=k;$$('#sKind button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));$('#sCourseF').hidden=k!=='course';$('#sManF').hidden=k!=='man';$('#sCycF').hidden=k!=='cyc';$('#sMeasAll').hidden=k==='man';$('#sMeasAll').textContent=k==='cyc'?'全モードを測る':'全コースを測る';$('#logH').textContent=k==='cyc'?'ロガー（横軸：時間。黄色の点線＝目標の車速）':k==='man'?'ロガー（横軸：走行距離）':'ロガー（横軸：コース上の距離）';if(k==='cyc')$('#sKwh').placeholder='自動 '+fx(batteryKwh(S),1)}
+$('#sKind').onclick=e=>{const b=e.target.closest('button');if(b&&!simOn)setKind(b.dataset.k)};
+// 比較する車：比較基準（保存したSPEC）またはプリセット
+function cmpOptions(){const cur=$('#sCmp').value;const o=[['none','なし'],...(baseline?.S?[['base','比較基準（保存したSPEC）']]:[]),...Object.entries(PRESETS).map(([k,p])=>['p:'+k,'プリセット：'+p.n]),...loadCars(localStorage).map(c=>['u:'+c.id,'自作：'+c.n])];
+ $('#sCmp').innerHTML=o.map(([v,n])=>`<option value="${v}">${esc(n)}</option>`).join('');$('#sCmp').value=o.some(x=>x[0]===cur)?cur:(baseline?.S?'base':'none')}
+function cmpSpec(){const v=$('#sCmp').value;if(v==='base'&&baseline?.S)return normalize(JSON.parse(JSON.stringify(baseline.S)));if(v.startsWith('p:'))return defaults(v.slice(2));if(v.startsWith('u:')){const c=findCar(loadCars(localStorage),v.slice(2));if(c)return normalize(JSON.parse(JSON.stringify(c.S)))}return null}
+function cmpName(){const o=$('#sCmp').selectedOptions[0];return o&&o.value!=='none'?o.textContent.replace(/^(プリセット|自作)：/,''):''}
+function saveBaseline(){const d=dyn(),an=angles();const k={...d,ap:an.ap,dp:an.dp,bo:an.bo,gmin:an.gmin};delete k.cor;delete k.byCat;
+ baseline={...k,_cg:[d.xcg,d.ycg,d.zcg],S:JSON.parse(JSON.stringify(S)),_name:PRESETS[S.cls]?.n};try{localStorage.setItem(KEY+'.base',JSON.stringify(baseline))}catch(e){}cmpOptions();$('#sCmp').value='base';refresh();toast('いまのSPECを比較基準（ノーマル）に保存しました')}
+$('#sBase').onclick=saveBaseline;
+function runSpec(){return simKind==='course'?{course:$('#sCourse').value,esc:$('#sEsc').checked,style:$('#sStyle').value,road:$('#sRoad').value,rough:$('#sRough').value,driver:$('#sDrv').value,laps:Math.max(1,Math.min(10,+$('#sLaps').value||1)),airT:Number.isFinite(+$('#sAirT').value)?+$('#sAirT').value:25,wind:+$('#sWind').value||0}:simKind==='cyc'?{cycle:$('#sCyc').value,kwh:+$('#sKwh').value||0,aux:+$('#sAux').value||0}:{man:$('#sMan').value,amp:+$('#sAmp').value,v:+$('#sV').value,bump:+$('#sBump').value,esc:$('#sEsc2').checked}}
+
+// ---- 実コースの3D（路面・路肩・お手本ライン・コントロールライン） ----
+const courseG=new THREE.Group();courseG.visible=false;scene.add(courseG);let courseOn=null;
+function buildCourse(T,path){disposeG(courseG);courseOn=T.id;
+ buildScenery(T,path,courseG,look.L)}
+// 比較する車（半透明の車体）
+const ghostG=new THREE.Group();ghostG.visible=false;scene.add(ghostG);
+function buildGhost(GS){disposeG(ghostG);const v=GS.veh,b=buildBody(GS.cls,v,(PRESETS[GS.cls]||PRESETS.std).paint,false);
+ for(const m of b.mats){m.opacity=.38;m.transparent=true;m.depthWrite=false}for(const o of b.solidOnly)o.visible=false;b.group.traverse(o=>{o.castShadow=false});ghostG.add(b.group);
+ for(const x of[0,v.L])for(const g of[1,-1]){const w=buildWheel(GS.cls,v,g,false),q=new THREE.Group();q.add(...w.spin);q.position.set(m2(x),m2(v.tr),g*m2(v.T)/2);q.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material.transparent=true;o.material.opacity=.4}});ghostG.add(q)}}
+// 路面の高さと勾配（CG位置）
+function groundAt(R){if(R.kind!=='course')return {z:0,al:0};const T=R.T,i=R.X.ti;return {z:T.Zs[i]-T.z0,al:Math.atan(T.GR[i])}}
+function placeCar(grp,R,d){const P=R.P,c=Math.cos(P.psi),s=Math.sin(P.psi),a=m2(d.xcg),yc=m2(d.ycg),g=groundAt(R);
+ const ox=P.x+a*c-yc*s,oy=P.y+a*s+yc*c;grp.position.set(ox,g.z+a*Math.sin(g.al),-oy);grp.rotation.order='YZX';grp.rotation.set(0,P.psi+Math.PI,-g.al)}
+function poseMain(){const P=run.P,v=S.veh,d=run.d,R=m2(v.tr);placeCar(carG,run,d);
+ wheelObjs.forEach((w,i)=>{w.wg.position.y=R+P.zu[i];w.st.rotation.y=P.dl[i];w.hb.rotation.x=-P.sg[i]*P.gam[i];w.spin.rotation.z=P.spin[i]});
+ qa.setFromAxisAngle(X1,-P.phi);qb.setFromAxisAngle(Z1,P.th);qb.multiply(qa);
+ const piv=new V3(m2(d.xcg),m2(v.rch),-m2(d.ycg));bodyG.quaternion.copy(qb);bodyG.position.copy(piv).sub(piv.clone().applyQuaternion(qb)).add(new V3(0,P.z,0));carG.updateMatrixWorld(true)}
+function poseGhost(){if(!ghost)return;placeCar(ghostG,ghost,ghost.d)}
+function placeProps(){const P=run.P;road.position.set(Math.round(P.x/10)*10,-.003,Math.round(-P.y/10)*10);
+ const X=run.X,mn=run.spec.man;
+ if(mn==='slalom'&&X.kk){const k0=Math.floor((P.x*X.kk-Math.PI/2)/Math.PI);cones.forEach((c,i)=>{const k=k0-3+i;c.visible=k>=0;if(c.visible)c.position.set((Math.PI/2+k*Math.PI)/X.kk,0,0)})}else cones.forEach(c=>c.visible=false);
+ const h=Math.max(X.bumpH||0,.001),b0=Math.floor((P.x-15)/25);
+ bumps.forEach((b,i)=>{const k=b0-2+i;b.visible=mn==='bump'&&k>=0;if(b.visible){b.position.set(15+25*k+.25,0,0);b.scale.set(.25,h,1)}})}
+
+// ---- 音（Web Audio で合成。音源ファイルは使わない）----
+// EV：モーター回転に比例した高音（インバーターの音を含む）、エンジン車：点火周波数の唸り（4気筒＝回転数/60×2 Hz）
+// 共通：タイヤのスキール（μ使用率が約90%を超えたとき）、ロードノイズと風切り音（速度）、ABS作動音
+const SND={on:true,ctx:null,n:{}};try{SND.on=localStorage.getItem('evsim.snd')!=='0'}catch(e){}
+// 音量バランス（全体と音ごと。0〜200%、このブラウザに保存）
+const VOLS=[['all','全体'],['mot','モーター・インバーター'],['eng','エンジン'],['sq','タイヤのスキール'],['road','ロードノイズ'],['wind','風切り音'],['abs','ABS']];
+const VOL=Object.fromEntries(VOLS.map(([k])=>[k,1]));try{Object.assign(VOL,JSON.parse(localStorage.getItem('evsim.vol'))||{})}catch(e){}
+function volApply(){if(!SND.ctx)return;const n=SND.n;for(const [k] of VOLS)if(n.bus?.[k])n.bus[k].gain.setTargetAtTime(VOL[k],SND.ctx.currentTime,.05);if(simOn&&SND.on)n.master.gain.setTargetAtTime(.5*VOL.all,SND.ctx.currentTime,.05)}
+function volRender(){const p=$('#volPop');p.innerHTML=`<b>音量バランス</b>${VOLS.map(([k,l])=>`<label class="${k==='all'?'all':''}">${l}<input type="range" min="0" max="200" step="5" value="${Math.round(VOL[k]*100)}" data-vol="${k}" aria-label="${l}"><output>${Math.round(VOL[k]*100)}%</output></label>`).join('')}<div class="row" style="margin-top:8px"><button class="btn" data-volreset>元に戻す</button><span class="msg" style="align-self:center">走行中に音が鳴ります</span></div>`;
+ p.querySelectorAll('[data-vol]').forEach(i=>i.oninput=()=>{VOL[i.dataset.vol]=i.value/100;i.nextElementSibling.textContent=i.value+'%';try{localStorage.setItem('evsim.vol',JSON.stringify(VOL))}catch(e){}volApply()});
+ p.querySelector('[data-volreset]').onclick=()=>{for(const [k] of VOLS)VOL[k]=1;try{localStorage.removeItem('evsim.vol')}catch(e){}volRender();volApply()}}
+$('#bVol').onclick=e=>{e.stopPropagation();const p=$('#volPop');if(!p.hidden){p.hidden=true;return}clsPopClose();volRender();p.hidden=false;const r=$('#bVol').getBoundingClientRect();p.style.top=Math.min(r.bottom+6,innerHeight-p.offsetHeight-8)+'px';p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-8))+'px'};
+function sndBtn(){const b=$('#bSnd');b.textContent=SND.on?'音 ON':'音 OFF';b.classList.toggle('on',SND.on);b.setAttribute('aria-pressed',SND.on)}
+function sndInit(){if(SND.ctx){if(SND.ctx.state!=='running')SND.ctx.resume().catch(()=>{});return}
+ try{const C=new (window.AudioContext||window.webkitAudioContext)(),n=SND.n;SND.ctx=C;
+  const master=C.createGain();master.gain.value=0;master.connect(C.destination);n.master=master;
+  n.bus={};const bus=k=>n.bus[k]||(n.bus[k]=(()=>{const b=C.createGain();b.gain.value=VOL[k]??1;b.connect(master);return b})());
+  const noiseBuf=C.createBuffer(1,C.sampleRate*2,C.sampleRate),d=noiseBuf.getChannelData(0);let b=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;b=(b+.02*w)/1.02;d[i]=w*.5+b*3}
+  const noise=()=>{const s=C.createBufferSource();s.buffer=noiseBuf;s.loop=true;s.start();return s};
+  const chain=(src,type,f,q,g0=0,grp)=>{const fl=C.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=C.createGain();g.gain.value=g0;src.connect(fl);fl.connect(g);g.connect(grp?bus(grp):master);return {fl,g}};
+  // モーター（2つの倍音＋細いインバーター音）
+  n.m1=C.createOscillator();n.m1.type='sawtooth';n.m2=C.createOscillator();n.m2.type='triangle';n.m3=C.createOscillator();n.m3.type='sine';
+  const mg=C.createGain();n.m1.connect(mg);n.m2.connect(mg);const mf=chain(mg,'bandpass',1200,.8,0,'mot');n.mot=mf;
+  n.inv=chain(n.m3,'highpass',2000,.5,0,'mot');[n.m1,n.m2,n.m3].forEach(o=>o.start());
+  // エンジン（のこぎり波＋半分の周波数、ローパスの開き具合をアクセルで変える）
+  n.e1=C.createOscillator();n.e1.type='sawtooth';n.e2=C.createOscillator();n.e2.type='square';const eg=C.createGain();n.e1.connect(eg);const e2g=C.createGain();e2g.gain.value=.35;n.e2.connect(e2g);e2g.connect(eg);
+  n.eng=chain(eg,'lowpass',600,3,0,'eng');n.e1.start();n.e2.start();
+  // タイヤ・路面・風・ABS
+  n.sq=chain(noise(),'bandpass',1100,9,0,'sq');n.road=chain(noise(),'lowpass',260,.7,0,'road');n.wind=chain(noise(),'bandpass',700,.4,0,'wind');n.abs=chain(noise(),'bandpass',300,1.5,0,'abs');
+ }catch(e){SND.ctx=null}}
+function sndSet(k,v,t=.06){const p=k;if(!p)return;p.setTargetAtTime(v,SND.ctx.currentTime,t)}
+function sndUpdate(){if(!SND.ctx||!run)return;const n=SND.n,P=run.P,u=P.u,live=simOn&&SND.on;
+ const wD=Math.max(...P.w.filter((_,i)=>P.drv[i<2?0:1]),0)||Math.abs(u)/P.R,use=Math.max(...P.use),thr=P.o.thr;
+ if(P.ice){const f=Math.max(P.rpm,P.ice.idle)/60*2;sndSet(n.e1.frequency,f,.02);sndSet(n.e2.frequency,f/2,.02);sndSet(n.eng.fl.frequency,300+2600*thr+f*2,.05);sndSet(n.eng.g.gain,live?.07+.25*thr:0);sndSet(n.mot.g.gain,0);sndSet(n.inv.g.gain,0)}
+ else{const fm=wD*9*60/(2*Math.PI)/60;const load=Math.min(1,Math.abs(P.Pel)/150000);
+  sndSet(n.m1.frequency,40+fm*3,.03);sndSet(n.m2.frequency,40+fm*6,.03);sndSet(n.m3.frequency,3000+fm*12,.05);sndSet(n.mot.fl.frequency,600+fm*8,.05);
+  sndSet(n.mot.g.gain,live&&u>.3?.03+.12*load:0);sndSet(n.inv.g.gain,live&&u>.3?.004+.012*load:0);sndSet(n.eng.g.gain,0)}
+ const sq=clamp((use-.88)/.12,0,1)*clamp(u/8,0,1);sndSet(n.sq.g.gain,live?.22*sq:0,.03);sndSet(n.sq.fl.frequency,900+500*sq,.05);
+ sndSet(n.road.g.gain,live?Math.min(.35,.02+u*.006):0);sndSet(n.wind.g.gain,live?Math.min(.25,u*u*.00006):0);
+ const ab=P.absNow&&live?(Math.sin(performance.now()/1000*2*Math.PI*14)>0?.25:0):0;sndSet(n.abs.g.gain,ab,.005);
+ if(!live)sndSet(n.master.gain,0,.1);else sndSet(n.master.gain,.5*VOL.all,.1)}
+function sndMute(){if(!SND.ctx)return;SND.n.master.gain.setTargetAtTime(0,SND.ctx.currentTime,.05)}
+$('#bSnd').onclick=()=>{SND.on=!SND.on;try{localStorage.setItem('evsim.snd',SND.on?'1':'0')}catch(e){}sndBtn();if(SND.on)sndInit();sndUpdate()};sndBtn();
+
+// ---- 実コースの視点：追従 ⇄ コース全体（真上から見渡す）----
+let camMode='near';
+const pinMat=c=>new THREE.MeshBasicMaterial({color:c,depthTest:false,transparent:true,opacity:.9});
+const pinMain=new THREE.Mesh(new THREE.ConeGeometry(.5,1.4,16),pinMat(0x16b36a)),pinGhost=new THREE.Mesh(new THREE.ConeGeometry(.5,1.4,16),pinMat(0xffffff));
+for(const p of[pinMain,pinGhost]){p.rotation.x=Math.PI;p.renderOrder=10;p.visible=false;scene.add(p)}
+// 視点の種類：back=後ろへの距離, up=高さ, ahead=注視点の前方距離, tau=向きの追従の遅れ[s]
+const CAMS=[{k:'near',n:'追従',back:7,up:2.4,ahead:4,tau:.25},{k:'far',n:'追従・引き',back:17,up:6.5,ahead:6,tau:.4},
+ {k:'heli',n:'上空',back:14,up:38,ahead:4,tau:.8},{k:'driver',n:'運転席'},{k:'free',n:'自由'},{k:'overview',n:'コース全体'}];
+let camYaw=0;try{const c=localStorage.getItem('evsim.cam');if(CAMS.some(x=>x.k===c))camMode=c}catch(e){}
+const camDef=()=>CAMS.find(x=>x.k===camMode)||CAMS[0];
+function camBtn(){$('#vCam').textContent='視点：'+camDef().n+' ▸'}
+function camList(){return CAMS.filter(x=>x.k!=='overview'||run?.T)}
+function courseBox(){const T=run.T;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let i=0;i<T.N;i+=5){x0=Math.min(x0,T.X[i]);x1=Math.max(x1,T.X[i]);y0=Math.min(y0,T.Y[i]);y1=Math.max(y1,T.Y[i])}return {cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0}}
+// 車に付いて動く視点：毎フレーム、車の向き（なめらかに遅らせた値）から位置を決める
+// 2026-12-10：どの視点でも指・マウスで回す/拡大できる。視点ボタンは「初期位置」の切替。
+// 動かした分は、車の向き（なめらかに遅らせた値）に対する相対位置 camOff として覚えて、車に付いていく
+let camOff=null;
+const camAx=()=>{const c=Math.cos(camYaw),s=Math.sin(camYaw);return {f:new V3(c,0,-s),l:new V3(s,0,c)}};
+function camFollow(dt){if(!run)return;const m=camDef(),P=run.P;carG.updateMatrixWorld(true);const tgt=carG.localToWorld(new V3(m2(S.veh.L)/2,0,0));
+ if(m.k==='free'||m.k==='overview')return;
+ if(m.k==='driver'){
+  // 運転席：目の位置は固定、見る向きだけ動かせる（車に対する向き）
+  const L=m2(S.veh.L),H=m2(S.veh.Ht),eye=carG.localToWorld(new V3(L*.45,H-.25,0));
+  if(camOff){const q=carG.getWorldQuaternion(new THREE.Quaternion()).invert();camOff.copy(orbit.target).sub(pcam.position).applyQuaternion(q)}
+  if(!camOff||camOff.lengthSq()<1e-6)camOff=carG.localToWorld(new V3(-25,.6,0)).sub(eye).applyQuaternion(carG.getWorldQuaternion(new THREE.Quaternion()).invert());
+  pcam.position.copy(eye);orbit.target.copy(eye).add(camOff.clone().applyQuaternion(carG.getWorldQuaternion(new THREE.Quaternion())));return}
+ if(camOff){const d=pcam.position.clone().sub(orbit.target),a=camAx();camOff.set(d.dot(a.f),d.y,d.dot(a.l))}
+ let d=P.psi-camYaw;d=Math.atan2(Math.sin(d),Math.cos(d));camYaw+=dt>0?d*(1-Math.exp(-dt/m.tau)):d;
+ if(!camOff)camOff=new V3(-(m.back+m.ahead),m.up-.8,0);
+ const c=Math.cos(camYaw),s=Math.sin(camYaw),a=camAx();
+ orbit.target.set(tgt.x+c*m.ahead,tgt.y+.8,tgt.z-s*m.ahead);pcam.position.copy(orbit.target).addScaledVector(a.f,camOff.x).addScaledVector(a.l,camOff.z).add(new V3(0,camOff.y,0))}
+function setCam(m){if(!run?.T&&m==='overview')m='near';camMode=m;applyBody();try{localStorage.setItem('evsim.cam',m)}catch(e){}camBtn();
+ $('#labels').style.visibility=m==='overview'||m==='driver'?'hidden':'';
+ orbit.enabled=true;orbit.enablePan=['free','overview'].includes(m);camOff=null;
+ if(m==='overview'){const b=courseBox(),asp=Math.max(pcam.aspect,.3),span=Math.max(b.h,b.w/asp)*1.3,dist=span/2/Math.tan(pcam.fov*Math.PI/360),zc=(run.T.Zs.reduce((a,v)=>Math.max(a,v),-1e9)-run.T.z0)/2;
+  orbit.target.set(b.cx,zc,-b.cy+span*.04);pcam.position.set(b.cx,zc+dist,-b.cy+span*.04+dist*.02);orbit.update()}
+ else if(m==='free'){const P=run.P,c=Math.cos(P.psi),s=Math.sin(P.psi),tgt=carG.position.clone();orbit.target.copy(tgt);pcam.position.set(tgt.x-c*9,tgt.y+3.6,tgt.z+s*9);orbit.update()}
+ else{camYaw=run.P.psi;camFollow(0);pcam.lookAt(orbit.target)}}
+$('#vCam').onclick=()=>{const L=camList(),i=L.findIndex(x=>x.k===camMode);setCam(L[(i+1)%L.length].k)};
+// 遠くまで見えるように、カメラの距離に合わせて描画範囲を変え、遠いときは車の位置に目印を出す
+function camRange(){const d=pcam.position.distanceTo(orbit.target),near=clamp(d*.002,.05,4),far=Math.max(300,d*6);
+ if(Math.abs(pcam.near-near)>1e-3||Math.abs(pcam.far-far)>1){pcam.near=near;pcam.far=far;pcam.updateProjectionMatrix()}
+ const show=simOn&&!!run?.T&&d>60,k=d/60;
+ for(const [p,g,R] of[[pinMain,carG,run],[pinGhost,ghostG,ghost]]){p.visible=show&&!!R&&g.visible!==false;if(p.visible){p.scale.setScalar(k);p.position.set(g.position.x,g.position.y+k*1.6,g.position.z)}}}
+
+function startSim(){if(simOn)return;sndInit();tc.detach();const spec=runSpec();
+ run=createRun(JSON.parse(JSON.stringify(S)),spec);run.spec=spec;run.d=massProps(S,+$('#sV').value||60);
+ const GS=cmpSpec();ghost=GS?createRun(GS,spec):null;if(ghost){ghost.d=massProps(GS);ghost.spec=spec;buildGhost(GS)}ghostG.visible=!!ghost;
+ hud.start();
+ simOn=true;simT=0;hist2=[];rec2={minT:{s:Infinity},gmin:Infinity,hits:new Set()};lastRes=null;
+ $('#sGo').textContent='■ 停止';$('#simbar').style.display='block';$('#simRes').innerHTML='';
+ const isC=!!run.T;roadG.visible=!isC;courseG.visible=isC;grid1.visible=false;
+ if(isC){if(courseOn!==run.T.id||buildCourse.path!==run.path){buildCourse(run.T,run.path);buildCourse.path=run.path}}
+ bodyKeep=bodyMode;bodyMode='solid';applyBody();poseMain();poseGhost();
+ // カメラを車の斜め後ろへ
+ const P=run.P,c=Math.cos(P.psi),s=Math.sin(P.psi),tgt=carG.position.clone();
+ if(view!=='persp')setView('persp');orbit.target.copy(tgt);pcam.position.set(tgt.x-c*9,tgt.y+3.6,tgt.z+s*9);orbit.update();setCam(camMode==='overview'&&!isC?'near':camMode);
+ simLast=performance.now();document.body.classList.add('sim');if(matchMedia('(max-width:900px)').matches)$('section.view').scrollIntoView({behavior:'smooth',block:'start'});renderIss()}
+function stopSim(){if(!simOn)return;simOn=false;if(bodyKeep){bodyMode=bodyKeep;bodyKeep=null}applyBody();sndMute();hud.stop();orbit.enabled=true;orbit.enablePan=true;$('#labels').style.visibility='';document.body.classList.remove('sim');$('#sGo').textContent='▶ 走らせる';$('#simbar').style.display='none';
+ showResults();
+ bodyG.position.set(0,0,0);bodyG.quaternion.identity();const R=m2(S.veh.tr);wheelObjs.forEach(w=>{w.wg.position.y=R;w.st.rotation.y=0;w.hb.rotation.x=0;w.spin.rotation.z=0});
+ carG.position.set(0,0,0);carG.rotation.set(0,0,0);carG.updateMatrixWorld(true);roadG.visible=false;courseG.visible=false;ghostG.visible=false;grid1.visible=true;
+ setView(view);if(sel&&meshes[sel])tc.attach(meshes[sel]);refresh()}
+$('#sGo').onclick=()=>simOn?stopSim():startSim();$('#vStop').onclick=()=>stopSim();
+$('#sMul').onchange=e=>simMul=+e.target.value;
+
+// 1フレーム：物理を進めて、姿勢・干渉・表示を更新
+function simFrame(now){const dt=clamp((now-simLast)/1000,0,.05)*simMul;simLast=Math.max(now,simLast);if(dt<=0)return;const p0=carG.position.clone();
+ tick(run,dt);if(ghost)tick(ghost,dt);simT=run.t;
+ poseMain();poseGhost();
+ // 実寸での干渉判定（部品とタイヤ、最低地上高）
+ const tb=tireBoxes.map(o=>obbOf(o)),cs=S.comps.filter(c=>c.vis),v=S.veh,P=run.P;let minT={s:Infinity},gmin=Infinity;const hit=new Set();
+ const g=groundAt(run),gy=carG.position.y;
+ for(const c of cs){const o=obbOf(meshes[c.id]);for(let i=0;i<4;i++){const sv=sep(o,tb[i])*1000;if(sv<minT.s)minT={s:sv,c:c.name,w:wheelObjs[i].n};if(sv<0)hit.add(c.id)}gmin=Math.min(gmin,(lowY(o)-gy)*1000)}
+ if(minT.s<rec2.minT.s)rec2.minT={...minT,t:simT};rec2.gmin=Math.min(rec2.gmin,gmin);hit.forEach(id=>rec2.hits.add(id));
+ hist2.push([simT,minT.s,Math.max(P.Fz[0],P.Fz[1])/G,hit.size>0,P.ay/G]);while(hist2.length&&hist2[0][0]<simT-8)hist2.shift();
+ if(!run.T)placeProps();
+ for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const on=hit.has(c.id);m.material.emissive.set(on?0xd01010:0);m.material.emissiveIntensity=on?.9:0;m.userData.lbl.className=on?'e':''}
+ if(camMode==='free'){const dp=carG.position.clone().sub(p0);cam.position.add(dp);orbit.target.add(dp)}else camFollow(dt/simMul)
+ hud.frame({run,ghost,simT,minT,gmin,S});
+ sndUpdate();
+ if((simFrame.n=(simFrame.n||0)+1)%3===0||run.finished)liveUI(minT,gmin);
+ if(run.finished&&(!ghost||ghost.finished))stopSim()}
+function liveUI(minT,gmin){const P=run.P,v=S.veh,Fz=P.Fz,jn=P.defl.map(x=>x*1000),bot=jn.map(j=>j>v.jnc+.5?'b':j<-v.reb-.5?'r':''),beta=P.u>1?Math.atan2(P.vv,P.u)/DEG:0,ma=Math.max(...Fz.map(f=>f/G),1);
+ const X=run.X,T=run.T;
+ const where=T?` ${T.open?'距離':'位置'} ${fx(run.sAlong?.()??0)} m${T.open?'':''}　勾配 ${fx(T.GR[X.ti]*100,1)}%　道幅 ${fx(T.HWa[X.ti]*2,1)} m${X.timing?'　計測中 '+fx(run.t-X.lapStart,1)+' s':X.done?'　確定':'　計測前'}`:'';
+ const cy=run.kind==='cyc'?(()=>{const C=run.X.C,k=Math.min(Math.floor(run.t),run.X.tEnd),km=P.dist/1000,E=(P.Ebat+run.X.Eaux)/3.6e6;return `　目標 ${fx(C.v[k])} km/h　${fx(run.t)}/${run.X.tEnd} s　${fx(km,2)} km${!P.ice&&km>.2?'　'+fx(E*1000/km)+' Wh/km':''}`})():'';
+ const gd=ghost&&ghost.T&&ghost.X.timing!==undefined?`　比較車 ${fx(ghost.P.u*3.6)} km/h`:'';
+ $('#simbar').textContent=`t ${simT.toFixed(1)} s　${fx(P.u*3.6)} km/h　横 ${(P.ay/G).toFixed(2)} G　前後 ${(P.ax/G).toFixed(2)} G　舵角 ${(P.delta/DEG).toFixed(1)}°${P.ice?'　'+P.gear+'速 '+fx(P.rpm)+' rpm':'　電力 '+fx(P.Pel/1000)+' kW'}${P.absNow?'　ABS':''}${P.tcsNow?'　TCS':''}${P.escNow?'　ESC':''}${where}${cy}${gd}`;
+ $('#simLive').innerHTML=`<div class="cor">${['FL','FR','RL','RR'].map((n,i)=>`<div class="${Fz[i]<1?'lift':''}"><small>${n} 輪荷重 / ストローク</small><b>${fx(Fz[i]/G)} kg</b> <span class="num" style="font-size:12px">${jn[i]>0?'+':''}${fx(jn[i])} mm${bot[i]==='b'?' 底付き':bot[i]==='r'?' 伸び切り':''}</span><div class="bar"><i style="width:${clamp(Fz[i]/G/ma*100,0,100)}%"></i></div><small>μ使用率 ${fx(P.use[i]*100)}%・α ${fx(P.al[i]/DEG,1)}°・κ ${fx(P.kap[i]*100)}%<br>キャンバー ${fx(P.gam[i]/DEG,2)}°・トー変化 ${fx((-P.sg[i]*P.toe[i]+P.dc[i])/DEG,2)}°</small></div>`).join('')}</div>
+ <div class="stat"><span>ヨーレート / 横すべり角 β</span><span class="num">${fx(P.r/DEG,1)} °/s / ${fx(beta,2)}°</span></div>
+ <div class="stat"><span>ロール / ピッチ / ボディねじれ</span><span class="num">${fx(P.phi/DEG,2)}° / ${fx(P.th/DEG,2)}° / ${fx(P.tw/DEG,3)}°</span></div>
+ <div class="stat"><span>駆動輪 / ${P.ice?'ギア':'電池から見た電力'}</span><span class="num">${P.drv[0]&&P.drv[1]?'4WD':P.drv[0]?'前輪駆動':P.drv[1]?'後輪駆動':'駆動なし'} / ${P.ice?P.gear+'速':fx(P.Pel/1000)+' kW'}</span></div>
+ <div class="stat"><span>部品とタイヤの最小すき間</span><span class="num" style="color:${minT.s<0?'var(--err)':minT.s<v.tireClr?'var(--warn)':'inherit'}">${fx(minT.s)} mm（${esc(minT.c||'—')}・${minT.w||''}）</span></div>
+ <div class="stat"><span>部品の最低地上高（路面から）</span><span class="num" style="color:${gmin<0?'var(--err)':'inherit'}">${fx(gmin)} mm</span></div>`;
+ drawChart();drawLog()}
+function drawChart(){const cv=$('#chart'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+ const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);if(hist2.length<2)return;
+ const t1=hist2.at(-1)[0],t0=t1-8,X=t=>(t-t0)/8*(w-40)+34,cs=getComputedStyle(document.body);
+ const ys=hist2.map(r=>r[1]).filter(Number.isFinite),c0=Math.min(0,...ys),c1=Math.max(100,...ys),Yc=v=>h-14-(v-c0)/(c1-c0)*(h-28);
+ const f1=Math.max(...hist2.map(r=>r[2]),1),Yf=v=>h-14-v/f1*(h-28),Ya=g=>h/2-g/1.2*(h/2-10);
+ x.font='10px Inter,sans-serif';x.fillStyle=cs.getPropertyValue('--mute');x.fillText(`${fx(c1)}mm`,2,14);x.fillText(`${fx(c0)}mm`,2,h-14);
+ x.strokeStyle=cs.getPropertyValue('--line');x.beginPath();x.moveTo(34,Yc(0));x.lineTo(w-6,Yc(0));x.stroke();
+ x.fillStyle='rgba(229,72,77,.18)';hist2.forEach((r,i)=>{if(r[3]&&i){x.fillRect(X(hist2[i-1][0]),8,X(r[0])-X(hist2[i-1][0])+.5,h-20)}});
+ const line=(f,col,wd)=>{x.strokeStyle=col;x.lineWidth=wd;x.beginPath();hist2.forEach((r,i)=>{const yy=f(r);i?x.lineTo(X(r[0]),yy):x.moveTo(X(r[0]),yy)});x.stroke()};
+ line(r=>Yf(r[2]),'#888',1.5);line(r=>Ya(r[4]),'#4a7bd0',1.5);line(r=>Yc(clamp(r[1],c0,c1)),cs.getPropertyValue('--mintInk').trim()||'#0b5c34',2.2)}
+// スマホの記録（D3、2026-12-10）：選んでいるコース（走らせた後はそのコース）に重ね、同じ距離の速度・標高を比べる
+function phTrack(){const c=COURSES.find(c=>c.id===(run?.T?null:$('#sCourse').value));return run?.T?.id||c?.track||'okayama'}
+function phUpdate(quiet){const el=$('#phInfo');if(!phPts){el.hidden=true;$('#phLg').hidden=true;$('#phClr').hidden=true;return}
+ try{phLog=phoneToCourse(phPts,phTrack());phLog._run=run}catch(e){phLog=null;el.hidden=false;el.textContent='スマホの記録：'+e.message;return}
+ const T=run?.T,cmp=T&&T.id===phLog.track?compareWithSim(phLog,logSeries(run),T):null;
+ el.hidden=false;$('#phLg').hidden=false;$('#phClr').hidden=false;
+ el.textContent=`スマホの記録：${phLog.n} 点、コース上（中心線から15m以内）${fx(phLog.onTrack*100)}%。`+(Number.isFinite(phLog.lap)?`${phLog.nLaps?'いちばん速い1周':'スタート→ゴール'} ${fx(phLog.lap,1)} s。`:'1周（スタート→ゴール）はそろっていません。')+
+  (cmp&&cmp.n?` シムとの速度の差（スマホ−シム）平均 ${fx(cmp.dv,1)} km/h・RMS ${fx(cmp.rms,1)} km/h`+(Number.isFinite(cmp.dz)?`、標高の差 平均 ${fx(cmp.dz,1)} m`:'')+'。':' 走らせると、同じ距離の速度をシムと比べます。')+' 横G は位置から求めた値で、GPS の誤差を含みます。';if(!quiet)drawLog()}
+$('#phFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{phPts=parsePhoneLog(await f.text())}catch(err){phPts=null;$('#phInfo').hidden=false;$('#phInfo').textContent='スマホの記録：'+err.message;return}e.target.value='';phUpdate()});
+$('#phClr').addEventListener('click',()=>{phPts=null;phLog=null;phUpdate();drawLog()});
+// ロガー：横軸はコース上の距離（試験は走行距離）。速度・アクセル・ブレーキ、比較車との時間差
+function logSeries(R){if(!R)return [];const T=R.T;let L=R.log;if(R.kind==='cyc')return L.map(r=>({...r,x:r.t}));if(!T)return L.map(r=>({...r,x:r.s}));
+ // 閉じたコースは計測区間（コントロールラインから）だけ
+ L=L.filter(r=>r.meas);if(!L.length)return [];const t0=L[0].t;return L.map(r=>({...r,x:r.s,tt:r.t-t0}))}
+function drawLog(){if(phPts&&phLog?._run!==run)phUpdate(true);const cv=$('#clog'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+ const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);const cs=getComputedStyle(document.body),mute=cs.getPropertyValue('--mute'),ink=cs.getPropertyValue('--mintInk').trim()||'#0b5c34';
+ const A=logSeries(run),B=logSeries(ghost);if(A.length<2&&B.length<2){x.fillStyle=mute;x.font='12px Inter,sans-serif';x.fillText(run?.T&&!run.T.open?'コントロールラインを通過すると記録が始まります':'記録なし',10,20);return}
+ const T=run?.T,cyc=run?.kind==='cyc',TV=cyc?Array.from(run.X.C.v,(v,i)=>({x:i,v})):[],xmax=cyc?run.X.tEnd:T?(T.open?(T.finishI-T.startI)*T.ds:T.N*T.ds):Math.max(...A.map(r=>r.x),...B.map(r=>r.x),1);
+ const vmax=Math.max(60,...A.map(r=>r.v),...B.map(r=>r.v),...TV.map(r=>r.v))*1.05,X=s=>34+s/xmax*(w-42);
+ const h1=h*.5,Yv=v=>8+(1-v/vmax)*(h1-8),h2=h1+6,h3=h*.72,Yp=p=>h2+(1-p)*(h3-h2),h4=h3+6,Yd=d=>(h4+h)/2-clamp(d,-3,3)/3*((h-h4)/2-4);
+ x.font='10px Inter,sans-serif';x.fillStyle=mute;x.fillText(fx(vmax)+'km/h',2,14);x.fillText('ペダル',2,h2+10);x.fillText('時間差',2,h4+10);
+ x.strokeStyle=cs.getPropertyValue('--line');x.lineWidth=1;for(const y of[h1,h3,(h4+h)/2]){x.beginPath();x.moveTo(34,y);x.lineTo(w-6,y);x.stroke()}
+ if(T?.secs&&!cyc){// 区間の境目（縦の点線）と区間名（入る幅があるときだけ）。区間タイムの表と同じ区切り
+  x.save();x.strokeStyle=mute;x.globalAlpha=.45;x.setLineDash([2,3]);for(const q of T.secs){if(q.s0<=1||q.s0>=xmax-1)continue;const xx=X(q.s0);x.beginPath();x.moveTo(xx,4);x.lineTo(xx,h-2);x.stroke()}x.restore();
+  x.save();x.fillStyle=mute;x.font='9px Inter,sans-serif';x.textAlign='center';T.secs.forEach((q,k)=>{const a=X(Math.max(0,q.s0)),b=X(Math.min(xmax,q.s1));for(const t of[q.n,String(k+1)])if(b-a>x.measureText(t).width+4){x.fillText(t,(a+b)/2,h1-3);break}});x.restore()}
+ const pl=(L,f,col,wd,dash)=>{if(L.length<2)return;x.strokeStyle=col;x.lineWidth=wd;x.setLineDash(dash||[]);x.beginPath();let pr=null;for(const r of L){const xx=X(r.x),yy=f(r);if(pr!==null&&Math.abs(r.x-pr)>50)x.moveTo(xx,yy);else x.lineTo(xx,yy);pr=r.x}x.stroke();x.setLineDash([])};
+ pl(TV,r=>Yv(r.v),'#e0a800',1.2,[3,2]);pl(B,r=>Yv(r.v),'#999',1.4,[4,3]);pl(A,r=>Yv(r.v),ink,2);
+ if(phLog&&T&&phLog.track===T.id)pl(phLog.L,r=>Yv(Math.min(r.v,vmax)),'#e07b00',1.6,[2,2]);// スマホの記録（D3）
+ pl(A,r=>Yp(r.thr),'#2f9e66',1.2);pl(A,r=>Yp(Math.min(r.brk,1)),'#e5484d',1.2);
+ if(B.length>1&&A.length>1&&A[0].tt!=null){// 同じ地点に着いた時刻の差（＋＝この車が遅れて着いた）
+  const tAt=(L,s)=>{let lo=0,hi=L.length-1;if(s<L[0].x||s>L[hi].x)return NaN;while(hi-lo>1){const m=(lo+hi)>>1;L[m].x<s?lo=m:hi=m}const a=L[lo],b=L[hi];return a.tt+(b.tt-a.tt)*(s-a.x)/((b.x-a.x)||1)};
+  const D=A.filter((_,i)=>i%2===0).map(r=>({x:r.x,d:r.tt-tAt(B,r.x)})).filter(r=>Number.isFinite(r.d));
+  const dm=Math.max(.5,...D.map(r=>Math.abs(r.d)));const Yd2=d=>(h4+h)/2-d/dm*((h-h4)/2-4);pl(D,r=>Yd2(r.d),'#b26cff',1.6);
+  x.fillStyle=mute;x.fillText('±'+fx(dm,1)+'s',2,h-4)}}
+
+const specName=sp=>sp.course?COURSES.find(c=>c.id===sp.course).name+(sp.style&&sp.style!=='std'&&COURSES.find(c=>c.id===sp.course).mode!=='pace'?`（${STYLES[sp.style].n}）`:''):sp.cycle?CYCLES.find(c=>c.id===sp.cycle).name:MANEUVERS.find(m=>m.id===sp.man).name;
+// 結果表（改＝この車、比較車）
+function resRows(a,b,course){const r=[];const add=(l,k,u,dp,f=x=>x,better=0)=>{const va=f(a[k]),vb=b?f(b[k]):null;r.push({l,va,vb,u,dp,better})};
+ if(course){add(a.laps?.length>1?'タイム（'+a.laps.length+'周の合計）':'ラップ・区間タイム','lap','s',2,x=>x,-1);add('最高速','vmax','km/h',0,x=>x,1);add('最低速','vmin','km/h',0,x=>x,1);add('道からのはみ出し（最大）','offMax','m',2,x=>Math.max(x,0),-1);add('はみ出していた時間','offT','s',1,x=>x,-1)}
+ add('最大横加速度','ay','G',2);add('最大減速度','ax','G',2,x=>-x);add('最大加速度','axMax','G',2);add('最大横すべり角 β','beta','°',1,x=>x,-1);add('最大ロール','roll','°',2,x=>x,-1);add('最大ピッチ','pitch','°',2,x=>x,-1);
+ add('最大タイヤμ使用率','use','%',0,x=>x*100);add('最小輪荷重','minFz','kg',0);add('最大ボディねじれ','tw','°',3);
+ if(course){add('駆動エネルギー（計測区間）','Ekwh','kWh',3,x=>x,-1);add('回生で戻した量','Eregkwh','kWh',3,x=>x,1)}
+ add('最大出力（電池側）','Pmax','kW',0);add('最大回生（電池側）','Pregen','kW',0,x=>-x);
+ if(course&&a.laps?.length>1)a.laps.forEach((t,i)=>{const va=t,vb=b?.laps?.[i];r.push({l:`　${i+1}周目`,va,vb,u:'s',dp:2,better:-1})});
+ if(a.therm||b?.therm){const g=(k)=>({va:a.therm?.[k],vb:b?.therm?.[k]});[['Tj','インバーター素子 Tj 最高'],['Tw','モーター巻線 最高'],['Tc','冷却水 最高'],['Tb','電池 最高']].forEach(([k,l])=>{const x=g(k);r.push({l,va:x.va,vb:x.vb,u:'°C',dp:0,better:-1})});
+  r.push({l:'出力制限（いちばん絞った倍率）',va:a.therm?.minDer!=null?a.therm.minDer*100:NaN,vb:b?.therm?.minDer!=null?b.therm.minDer*100:NaN,u:'%',dp:0,better:1})}
+ return r}
+// 区間タイムの表：区間ごとの時間と、比較車との差（＋＝この車が遅い）。差の大きさを棒で表示
+function secTable(a,b){const A=a?.secs||[],B=b?.secs||[];if(!A.length)return '';const D=A.map((q,i)=>b&&B[i]?q.t-B[i].t:NaN),dm=Math.max(.05,...D.filter(Number.isFinite).map(Math.abs));
+ return `<h3>区間タイム${b?'（比較車との差：＋＝この車が遅い）':''}</h3><table class="rt sec"><thead><tr><th>区間</th><th class="r">この車</th>${b?'<th class="r">比較車</th><th class="r">差</th><th style="width:28%"></th>':''}<th class="r">最低速</th></tr></thead><tbody>${A.map((q,i)=>{const d=D[i],w=Number.isFinite(d)?Math.abs(d)/dm*50:0;
+  return `<tr><td>${i+1}. ${esc(q.n)}</td><td class="r num">${fx(q.t,2)}</td>${b?`<td class="r num">${fx(B[i]?.t,2)}</td><td class="d num ${Number.isFinite(d)&&Math.abs(d)>=.005?(d<0?'dn':'up'):''}">${Number.isFinite(d)?(d>0?'+':'')+fx(d,2):''}</td><td><div class="sbar"><i style="${d>0?'left:50%':'right:50%'};width:${w}%;background:${d>0?'var(--err)':'var(--mintInk)'}"></i></div></td>`:''}<td class="r num">${fx(q.vmin)} <small>km/h</small></td></tr>`}).join('')}</tbody></table>`}
+// シャシダイナモの結果：電費・航続距離・回生・速度のずれ、フェーズごとの電費
+function cycRows(a,b){const r=[],add=(l,va,vb,u,dp,better=0)=>r.push({l,va,vb,u,dp,better}),g=(k,f=x=>x)=>[f(a[k]),b?f(b[k]):null];
+ add('走行距離',...g('dist'),'km',2);
+ if(!a.ice){add('電費（電池から）',...g('whkm'),'Wh/km',0,-1);add('　同じく km/kWh',...g('whkm',x=>1000/x),'km/kWh',2,1);add('航続距離（満充電→空）',...g('range'),'km',0,1);add('　電池容量',...g('kwh'),'kWh',1)}
+ else add('参考燃費（推定）',...g('kmL'),'km/L',1,1);
+ add('消費エネルギー（正味）',...g('Ekwh'),'kWh',3,-1);if(!a.ice)add('回生で戻した量',...g('Eregkwh'),'kWh',3,1);
+ (a.phases||[]).forEach((p,i)=>add('　'+p.n+(a.ice?'（駆動仕事）':''),p.whkm,b?.phases?.[i]?.whkm,'Wh/km',0,-1));
+ add('速度のずれ 最大',...g('errMax'),'km/h',1,-1);add('速度のずれ RMS',...g('errRms'),'km/h',2,-1);add('ずれ2km/h超の時間',...g('errT'),'s',1,-1);
+ add('最大出力（電池側）',...g('Pmax'),'kW',0);if(!a.ice)add('最大回生（電池側）',...g('Pregen',x=>-x),'kW',0);return r}
+function resTable(a,b,course,nameA,nameB){const rows=course==='cyc'?cycRows(a,b):resRows(a,b,course);
+ return `<table class="rt"><thead><tr><th></th><th class="r">${esc(nameA)}</th>${b?`<th class="r">${esc(nameB)}</th><th class="r">差</th>`:''}</tr></thead><tbody>${rows.map(r=>{const d=b&&Number.isFinite(r.va)&&Number.isFinite(r.vb)?r.va-r.vb:NaN;const cls=r.better&&Number.isFinite(d)&&Math.abs(d)>=.5*10**-r.dp?(Math.sign(d)===r.better?'dn':'up'):'';
+  return `<tr><td>${r.l}</td><td class="r num">${Number.isFinite(r.va)?fx(r.va,r.dp):'—'} <small>${r.u}</small></td>${b?`<td class="r num">${Number.isFinite(r.vb)?fx(r.vb,r.dp):'—'}</td><td class="d num ${cls}">${Number.isFinite(d)?(d>0?'+':'')+fx(d,r.dp):''}</td>`:''}</tr>`}).join('')}</tbody></table>`}
+function showResults(){if(!run)return;const A=summarize(run).res,B=ghost?summarize(ghost).res:null,course=run.kind==='cyc'?'cyc':!!run.T,r=rec2;
+ lastCmp=[{nm:specName(run.spec),cmp:B?cmpName():'',A,B}];const st=A.stops?.at(-1),nm=specName(run.spec),cyc=run.kind==='cyc',cycNote=cyc?`<p class="msg">${run.finished?'':'途中で止めたので、ここまでの値です。'}電費は電池から見た値で、充電の損失を含みません（公表のWLTC電費はコンセントから測るため、その分大きくなります）。${A.ice?'エンジン車の燃費は、車輪の駆動仕事を正味熱効率25%・アイドリング0.7 L/h と仮定して出した目安です。':''}</p>`:'';
+ const fail=x=>x&&x.failed?'（コースアウトまたはスピンで中断）':'';
+ $('#simRes').innerHTML=`<h3>結果: ${esc(nm)}</h3>${cycNote}${course===true&&!run.finished?'<p class="msg">途中で止めたので、タイムは出ていません。</p>':''}${A.failed||B?.failed?`<p class="msg" style="color:var(--err)">${A.failed?'この車'+fail(A):''}${B?.failed?'　比較車'+fail(B):''}</p>`:''}
+ ${course===true&&run.X.lapStart==null?'<p class="msg">計測区間に入る前に止めたので、集計する値がありません。</p>':(B?`<p class="msg">比較車：${esc(cmpName())}</p>`:'')+resTable(A,B,course,'この車','比較車')+(course===true&&run.finished?secTable(A,B):'')}
+ <table style="margin-top:8px"><tbody>
+ ${st?`<tr><td>停止距離（${fx(st.v*3.6)} km/h から）</td><td class="r num">${fx(st.d,1)} m</td></tr>`:''}${A.t100?`<tr><td>0-100 km/h</td><td class="r num">${fx(A.t100,2)} s${B?.t100?'（比較車 '+fx(B.t100,2)+' s）':''}</td></tr>`:''}
+ <tr><td>ABS / TCS / ESC 作動</td><td class="r">${[A.abs&&'ABS',A.tcs&&'TCS',A.esc&&'ESC'].filter(Boolean).join(' ')||'なし'}</td></tr>
+ <tr><td>タイヤとの最小すき間</td><td class="r num ${r.minT.s<0?'up':''}">${fx(r.minT.s)} mm</td></tr><tr><td>　└ 部品 / タイヤ</td><td class="r">${esc(r.minT.c||'—')} / ${r.minT.w||'—'}</td></tr>
+ <tr><td>干渉した部品</td><td class="r ${r.hits.size?'up':''}">${r.hits.size?[...r.hits].map(id=>esc(S.comps.find(c=>c.id===id)?.name||'')).join('、'):'なし'}</td></tr>
+ <tr><td>部品の最低地上高（路面から）</td><td class="r num ${r.gmin<0?'up':''}">${fx(r.gmin)} mm</td></tr>
+ <tr><td>ストローク範囲</td><td class="r num">${fx(A.minJ)} 〜 +${fx(A.maxJ)} mm</td></tr><tr><td>サス底付き・伸び切り / 車輪の浮き</td><td class="r ${A.bot||A.lift?'up':''}">${A.bot?'あり':'なし'} / ${A.lift?'あり':'なし'}</td></tr></tbody></table>
+ <div id="invRes"></div>${course===true?'<p class="msg">コースは計測区間（岡山はコントロールライン間の1周、暗峠はスタート→峠）だけを集計しています。干渉・地上高は▶走らせたときの判定です。</p>':''}`;
+ measOut=null;invStart(run,ghost,lastCmp[0]);drawLog()}
+
+// インバーターの損失・温度・寿命（evinv の移植。結果を出したあとに裏で計算）
+let invTok=0,invDev='SiC',invLast=null,invMetric='tj',invHover=null;let invOgrid=null,invOhov=null;
+// マップの色の範囲：オート（その走りの最小〜最大）／手動（スライダ、指標ごとに覚える）。色は多色（青→緑→黄→赤）か単色（青の濃淡）
+let invScl={auto:true,ramp:'multi',lo:{},hi:{}};try{Object.assign(invScl,JSON.parse(localStorage.getItem('evsim.invscl.v1')||'{}'))}catch(e){}
+const TURBO=['#30123b','#4662d7','#36aaf9','#1ae4b6','#72fe5e','#c8ef34','#faba39','#f66b19','#ca2a04','#7a0403'];
+const invRampCols=C=>invScl.ramp==='multi'?TURBO:C.seq;
+const invSclLim=()=>invMetric==='pinv'?{min:0,max:Math.max(1,Math.ceil((invScl.ahi||10)*1.5)),step:.1}:{min:0,max:200,step:1};
+function invRange(lo,hv){const k=invMetric;invScl.alo=lo;invScl.ahi=hv;if(invScl.auto)return [lo,hv];const a=invScl.lo[k]??lo,b=invScl.hi[k]??hv;return a<b?[a,b]:[a,a+invSclLim().step]}
+function invHex(c){if(c[0]==='#')return [1,3,5].map(i=>parseInt(c.slice(i,i+2),16));const m=c.match(/[\d.]+/g)||[0,0,0];return m.slice(0,3).map(Number)}
+function invColFn(lo,hv,C,cols){const h=(cols||invRampCols(C)).map(invHex);return v=>{const f=Math.min(1,Math.max(0,(v-lo)/(hv-lo)))*(h.length-1),i=Math.min(h.length-2,Math.floor(f)),t=f-i,p=h[i],q=h[i+1];return `rgb(${p.map((x,j)=>Math.round(x+(q[j]-x)*t)).join(',')})`}}
+function invSclSave(){try{localStorage.setItem('evsim.invscl.v1',JSON.stringify({auto:invScl.auto,ramp:invScl.ramp,lo:invScl.lo,hi:invScl.hi}))}catch(e){}}
+function invSclUI(){const lo=$('#ivLo'),hi=$('#ivHi');if(!lo)return;const m=invSclLim(),k=invMetric,d=invMetric==='pinv'?1:0;for(const e of [lo,hi]){e.min=m.min;e.max=m.max;e.step=m.step}
+ lo.value=invScl.lo[k]??invScl.alo??m.min;hi.value=invScl.hi[k]??invScl.ahi??m.max;$('#ivLoV').textContent=fx(+lo.value,d);$('#ivHiV').textContent=fx(+hi.value,d);$('#ivMan').hidden=invScl.auto;document.querySelectorAll('#ivSc button').forEach(b=>b.classList.toggle('on',(b.dataset.a==='1')===invScl.auto))}
+let measOut=null,invSel=0;   // まとめて測った結果（全コース・全モード）と、解析する走りの番号
+// まとめて測った中から、解析する走りを選ぶ
+function invPick(i){if(!measOut?.[i])return;invSel=i;const x=measOut[i];run=x.a.R;ghost=x.b?.R||null;run.spec=x.spec;drawLog();invStart(x.a.R,x.b?.R||null,lastCmp?.[i],true)}
+const invRunSel=()=>measOut&&measOut.length>1?`<label style="display:flex;align-items:center;gap:6px"><span class="msg" style="margin:0">走り</span><select id="invRun" class="inp" style="width:auto;max-width:100%">${measOut.map((x,i)=>`<option value="${i}"${i===invSel?' selected':''}>${esc(specName(x.spec))}</option>`).join('')}</select></label>`:'';
+let invCond=(()=>{try{return {...INV_COND,...JSON.parse(localStorage.getItem('evsim.inv.v1')||'{}')}}catch(e){return {...INV_COND}}})();
+const invPause=()=>new Promise(r=>setTimeout(r,0));
+async function invStart(Ra,Rb,cmpRow,many){const el=$('#invRes');if(!el||!Ra)return;const tok=++invTok,Sa=Ra.S,Sb=Rb?.S;
+ if(Sa?.ice&&(!Rb||Sb?.ice)){invLast=null;el.innerHTML=`<p class="msg">この車${Rb?'も比較車も':'は'}エンジン車なので、インバーターの解析はありません（EV を比較車にすると、その結果を表示します）。</p>`;return}
+ el.innerHTML='<p class="msg">インバーターの損失・温度・寿命を計算中…</p>';
+ try{const a=await inverterEval(Ra.log,Sa,invPause,invCond,{full:true});if(tok!==invTok)return;const b=Rb?await inverterEval(Rb.log,Sb,invPause,invCond,{full:true}):null;if(tok!==invTok)return;
+  const pk=x=>x?{Eloss:x.dev.SiC.loss_Wh,TjMax:x.dev.SiC.tjPeak,D:x.dev.SiC.D,Tw:x.dev.SiC.twMax,igbt:{Eloss:x.dev.IGBT.loss_Wh,TjMax:x.dev.IGBT.tjPeak,D:x.dev.IGBT.D,Tw:x.dev.IGBT.twMax},dist:x.dist}:null;
+  if(cmpRow){cmpRow.A.inv=pk(a);if(cmpRow.B)cmpRow.B.inv=pk(b)}
+  // エンジン車：この車がエンジン車で比較車が EV なら比較車を主に表示。どちらもなければ空のグラフを出さず理由だけ
+  if(!a&&!b){invLast=null;$('#invModal').classList.remove('on');el.innerHTML=`<p class="msg">${Sa?.ice||Sa?.veh?.pt==='ice'?'この車'+(Rb?'も比較車も':'は')+'エンジン車なので、インバーターの計算はありません。':'記録が短いため、インバーターの計算はありません。'}</p>`;return}
+  invLast=!a?{a:b,b:null,many,hasB:false,Ra:Rb,Rb:null,swap:true}:{a,b,many,hasB:!!Rb,Ra,Rb};invDraw();if($('#invModal').classList.contains('on'))invPanel()}
+ catch(e){if(tok===invTok)el.innerHTML=`<p class="msg" style="color:var(--err)">インバーター計算でエラー：${esc(String(e.message||e))}</p>`}}
+const invF=(v,d=0)=>Number.isFinite(v)?fx(v,d):'—',invLife=D=>D>0?(1/D>=1e4?fx(1/D/1e4,1/D>=1e5?0:1)+'万':fx(1/D,0))+' 回':'—',invPpm=D=>Number.isFinite(D)?(D*1e6<.01?'<0.01':fx(D*1e6,D*1e6<10?2:0)):'—';
+function invDraw(){const el=$('#invRes');if(!el||!invLast)return;const {a,b,many}=invLast,dv=invDev,A=a?.dev[dv],B=b?.dev[dv],f=invF;
+ const cell=(X,o,fa,cls)=>X?`<td class="r num ${cls?cls(X):''}">${fa(X,o)}</td>`:'<td class="r">—</td>',row=(n,fa,cls)=>`<tr><td>${n}</td>${cell(A,a,fa,cls)}${invLast.hasB?cell(B,b,fa,cls):''}</tr>`;
+ const over=x=>x.tjPeak>x.tjmax?'up':'';
+ el.innerHTML=`<h3 style="margin-top:12px">インバーター（損失・温度・寿命）${many&&measOut?'：'+esc(specName(measOut[invSel].spec)):''}</h3>${invLast.swap?'<p class="msg">この車はエンジン車なので、比較車（EV）の結果を表示しています。</p>':''}
+ <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${invRunSel()}<span class="msg" style="margin:0">素子</span><select id="invDev" class="inp" style="width:auto">${invDevOpts()}</select><button class="btn pri" id="invOpen">解析モードを開く</button></div>
+ <table><thead><tr><th>項目</th><th class="r">${invLast.swap?'比較車':'この車'}</th>${invLast.hasB?'<th class="r">比較車</th>':''}</tr></thead><tbody>
+ ${row('インバーター損失',x=>f(x.loss_Wh)+' Wh')}
+ ${row('　└ 1 kmあたり',(x,o)=>o.dist>.05?f(x.loss_Wh/o.dist,1)+' Wh/km':'—')}
+ ${row('モーター損失（銅損＋鉄損）',x=>f(x.mot_Wh)+' Wh')}
+ ${row('インバーター効率（力行）',x=>f(x.eff*100,1)+' %')}
+ ${row('Tj ピーク（上限 '+((A||B)?.tjmax??'—')+' °C）',x=>f(x.tjPeak)+' °C',over)}
+ ${row('冷却水 最高（始め '+invCond.Tw0+' °C）',x=>f(x.twMax,1)+' °C')}
+ ${row('この走り1回の寿命消費',x=>invPpm(x.D)+' ppm')}
+ ${row('寿命までの回数（この走りの繰り返し）',x=>invLife(x.D))}
+ ${row('DCリンクコンデンサ 寿命消費（ホットスポット最高）',x=>Number.isFinite(x.capLife)?invPpm(x.capLife)+' ppm（'+f(x.capThs)+' °C）':'—')}
+ </tbody></table>
+ <p class="msg">evinv の計算（JS移植）に、この走りの前後の軸の駆動力と車速を渡した結果です。モーター定数は、車ごとの公表値（最大トルク・最大出力・最高速・電池電圧）に合うように軸ごとに逆算した値です（「付け替え」タブでモーター定数を選んだときはその値を同じ設計を並べた台数で換算）。冷却は「付け替え」タブのプリセット（推定の代表値）です。冷却水は初期 ${invCond.Tw0} °C・外気 ${invCond.Tamb} °C から、損失と放熱で変化します。寿命は、Si IGBT は Bayerer 式（ボンドワイヤ）、SiC MOSFET は SiC モジュールのパワーサイクル試験から作られた式（論文の値、確度は低い）の目安です。コンデンサは温度と電圧による寿命式です。どれも絶対値ではなく、車どうし・走り方どうしの比較用です。Tj が上限を超える場合、実車では出力制限がかかる領域です。</p>`;
+ $('#invDev').onchange=e=>{invDev=e.target.value;invDraw()};const rs=$('#invRun');if(rs)rs.onchange=e=>invPick(+e.target.value);$('#invOpen').onclick=()=>{$('#invModal').classList.add('on');invPanel()}}
+const invDevOpts=()=>[['SiC','SiC MOSFET'],['IGBT','Si IGBT']].map(([k,n])=>`<option value="${k}"${invDev===k?' selected':''}>${n}</option>`).join('');
+
+// ---- 解析モード（全画面）：温度と損失の時系列、コース上の色分け、区間ごとの寿命消費、動作点 ----
+const VZ={s1:'#257de0',s2:'#f47230',s3:'#00b894',s7:'#6a4ce2',seq:['#cce3fd','#9dc8f7','#6aabf1','#338ced','#2370cd','#1757ac','#0e3d7e']};
+const VZD={s1:'#338ced',s2:'#e76624',s3:'#00a888',s7:'#9887ef'};
+const vz=()=>matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark'?{...VZ,...VZD}:VZ;
+function invSeries(o,dv){// 軸をまとめた時系列（Tj は軸の最大、損失は合計）。t は記録の時刻
+ const D=o?.dev[dv];if(!D||!D.per[0]?.full)return null;const p0=D.per[0],n=p0.t.length,S={t:new Float64Array(n),tj:new Float32Array(n),tw:new Float32Array(n),pinv:new Float32Array(n),pmot:new Float32Array(n),idx:p0.idx,t0:p0.t0};
+ for(let i=0;i<n;i++){S.t[i]=p0.t[i];let tj=-1e9,tw=-1e9,pi=0,pm=0;for(const ax of D.per){const F=ax.full;if(!F||i>=F.Tj.length)continue;tj=Math.max(tj,F.Tj[i]);tw=Math.max(tw,F.Tw[i]);pi+=F.Pinv[i]*ax.k;pm+=F.Pmot[i]*ax.k}S.tj[i]=tj;S.tw[i]=tw;S.pinv[i]=pi/1000;S.pmot[i]=pm/1000}
+ return S}
+function invSegs(R,o){// 区間（コース）またはフェーズ（シャシダイナモ）の時刻 [ta, tb)
+ const L=o.L;if(!L?.length)return [];const t0=L[0].t,t1=L.at(-1).t;
+ if(R.kind==='course'){const secs=summarize(R).res.secs||[];const tAt=s=>{for(let i=1;i<L.length;i++)if(L[i].s>=s)return L[i].t;return t1};
+  return secs.map(q=>({n:q.n,ta:q.s0<=1?t0:tAt(q.s0),tb:tAt(q.s1)}))}
+ if(R.kind==='cyc'){let a=t0;return (R.X.C.phases||[]).map(p=>{const s={n:p[0],ta:a,tb:Math.min(p[1],t1)};a=p[1];return s}).filter(s=>s.tb>s.ta)}
+ return [{n:'全体',ta:t0,tb:t1}]}
+function invPanel(){const M=$('#invModal');if(!invLast){M.querySelector('.ib').innerHTML='<p class="msg">先に走らせるか、まとめて測ってください。</p>';return}
+ const {a,b,Ra,Rb}=invLast,dv=invDev,A=a?.dev[dv],B=b?.dev[dv];
+ const kpi=(n,va,vb,u,warn)=>`<div class="kpi"><span>${n}</span><b class="num${warn?' up':''}">${va}<small>${u}</small></b>${invLast.hasB?`<i class="num">比較車 ${vb}${u}</i>`:''}</div>`;
+ M.querySelector('.ib').innerHTML=`${invLast.swap?'<p class="msg">この車はエンジン車なので、比較車（EV）の結果を表示しています。</p>':''}
+ <div class="row ictl">${measOut&&measOut.length>1?`<label>走り<select id="ivRun" class="inp">${measOut.map((x,i)=>`<option value="${i}"${i===invSel?' selected':''}>${esc(specName(x.spec))}</option>`).join('')}</select></label>`:''}<label>素子<select id="ivDev" class="inp">${invDevOpts()}</select></label>
+  <label>初期水温<div class="u"><input type="number" id="ivTw0" value="${invCond.Tw0}" step="1"><i>°C</i></div></label>
+  <label>外気温<div class="u"><input type="number" id="ivTa" value="${invCond.Tamb}" step="1"><i>°C</i></div></label>
+  <label>色分けの指標<select id="ivMet" class="inp">${[['tj','Tj（素子の温度）'],['pinv','インバーター損失'],['tw','冷却水の温度']].map(([k,n])=>`<option value="${k}"${invMetric===k?' selected':''}>${n}</option>`).join('')}</select></label></div>
+ ${A?`<div class="kpis">${kpi('インバーター損失',invF(A.loss_Wh),invF(B?.loss_Wh),' Wh')}${kpi('モーター損失',invF(A.mot_Wh),invF(B?.mot_Wh),' Wh')}${kpi('Tj ピーク',invF(A.tjPeak),invF(B?.tjPeak),' °C',A.tjPeak>A.tjmax)}${kpi('冷却水 最高',invF(A.twMax,1),invF(B?.twMax,1),' °C')}${kpi('寿命消費／回',invPpm(A.D),invPpm(B?.D),' ppm')}</div>`:'<p class="msg">この車はエンジン車なので、インバーターの計算はありません。</p>'}
+ <h3>温度（${invLast.swap?'比較車':'この車'}：Tj は前後の軸の高いほう）</h3><div class="leg"><span><i style="background:${vz().s1}"></i>Tj（素子）</span><span><i style="background:${vz().s3}"></i>冷却水</span><span><i class="dash"></i>Tj 上限 ${A?.tjmax??''} °C</span>${invLast.hasB?`<span><i style="background:${vz().s1};opacity:.35"></i>比較車の Tj</span>`:''}</div><canvas id="ivT" class="ich"></canvas>
+ <h3>損失（${invLast.swap?'比較車':'この車'}、前後の合計）</h3><div class="leg"><span><i style="background:${vz().s2}"></i>インバーター</span><span><i style="background:${vz().s7}"></i>モーター</span></div><canvas id="ivP" class="ich"></canvas>
+ <div class="igrid"><div><h3>${Ra.kind==='course'?`コース上の色分け（${invLast.swap?'比較車':'この車'}）`:`車速の色分け（${invLast.swap?'比較車':'この車'}、色＝下の指標）`}</h3><canvas id="ivM" class="ich sq${Ra.kind==='course'?' map':''}"></canvas><div class="ramp"><span id="ivMlo"></span><i id="ivMramp"></i><span id="ivMhi"></span></div>
+ <div class="sclc"><span class="msg" style="margin:0">色の範囲</span><div class="seg" id="ivSc"><button data-a="1"${invScl.auto?' class="on"':''}>オート</button><button data-a="0"${invScl.auto?'':' class="on"'}>手動</button></div><select id="ivRamp" class="inp" style="width:auto"><option value="multi"${invScl.ramp==='multi'?' selected':''}>多色</option><option value="seq"${invScl.ramp==='seq'?' selected':''}>単色</option></select></div>
+ <div class="sclm" id="ivMan"${invScl.auto?' hidden':''}><label>下限 <input type="range" id="ivLo"><b id="ivLoV"></b></label><label>上限 <input type="range" id="ivHi"><b id="ivHiV"></b></label></div></div>
+ <div><h3>${Ra.kind==='cyc'?'フェーズ':'区間'}ごとの寿命消費（ppm、この素子）</h3><div id="ivSeg"></div>
+ <h3>モーターの動作点（1台ぶん、前後の合計）</h3><div class="leg" id="ivOleg"><span><i style="background:var(--ink)"></i>モーターの性能の外形（最大トルク）</span></div><canvas id="ivO" class="ich sq"></canvas><div class="ramp"><span>滞在 短い</span><i id="ivOramp"></i><span id="ivOhi"></span></div><p class="msg" style="margin-top:4px">色はそのマスにいた時間（対数）。外形線は、走りの計算と同じモーター定数（車種の標準は軸ごとに公表値から逆算、「付け替え」で選んだときはその値）・同じ電圧から計算した推定の最大トルク。前後でモーターが違う車は、前を点線で描きます。走りの駆動力もこの線を上限にしているので、点は線の内側に収まります。</p></div></div>
+ <p class="msg">グラフに触れると、その時刻の値と、コース上の位置（黒い点）を表示します。値はすべて推定の代表値による計算です（evinv の移植、モーター定数・冷却は「付け替え」タブ）。</p>`;
+ $('#ivDev').onchange=e=>{invDev=e.target.value;invDraw();invPanel()};const ir=$('#ivRun');if(ir)ir.onchange=e=>{invPick(+e.target.value);M.querySelector('.ib').insertAdjacentHTML('afterbegin','<p class="msg">計算中…</p>')};$('#ivMet').onchange=e=>{invMetric=e.target.value;invCharts();invSclUI()};document.querySelectorAll('#ivSc button').forEach(b=>b.onclick=()=>{invScl.auto=b.dataset.a==='1';if(!invScl.auto){const k=invMetric;if(invScl.lo[k]==null)invScl.lo[k]=invScl.alo;if(invScl.hi[k]==null)invScl.hi[k]=invScl.ahi}invSclSave();invCharts();invSclUI()});$('#ivRamp').onchange=e=>{invScl.ramp=e.target.value;invSclSave();invCharts()};for(const id of ['ivLo','ivHi'])$('#'+id).oninput=e=>{const k=invMetric;invScl[id==='ivLo'?'lo':'hi'][k]=+e.target.value;invSclSave();invCharts();invSclUI()};
+ const re=()=>{const t=+$('#ivTw0').value,m=+$('#ivTa').value;if(!Number.isFinite(t)||!Number.isFinite(m))return;invCond={Tw0:t,Tamb:m};try{localStorage.setItem('evsim.inv.v1',JSON.stringify(invCond))}catch(e){}invStart(invLast.Ra,invLast.Rb,lastCmp?.at(-1),invLast.many);M.querySelector('.ib').insertAdjacentHTML('afterbegin','<p class="msg">再計算中…</p>')};
+ $('#ivTw0').onchange=re;$('#ivTa').onchange=re;
+ // 区間ごとの寿命消費（横棒。比較車は薄く）
+ if(A){const sa=damageBySeg(A,invSegs(Ra,a),a.Q),sb=B&&Rb?damageBySeg(B,invSegs(Rb,b),b.Q):null,mx=Math.max(1e-12,...sa.map(s=>s.D),...(sb||[]).map(s=>s.D));
+  $('#ivSeg').innerHTML=`<table class="segt">${sa.map((s,i)=>`<tr><td>${esc(s.n)}</td><td><div class="hb"><i style="width:${s.D/mx*100}%;background:${vz().s1}"></i>${sb?.[i]?`<i style="width:${sb[i].D/mx*100}%;background:${vz().s1};opacity:.35"></i>`:''}</div></td><td class="r num">${invPpm(s.D)}${sb?.[i]?`<br><small>${invPpm(sb[i].D)}</small>`:''}</td></tr>`).join('')}</table>${sb?'<p class="msg">上の棒＝この車、薄い棒＝比較車。':''}<p class="msg">区間ごとに Tj の変動を数え直した値です。区間をまたぐ大きな温度の上下は数えないので、合計は全体の値と一致しません。</p>`}
+ invHover=null;invCharts()}
+function invCanvas(id){const cv=$('#'+id);if(!cv)return null;const w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(devicePixelRatio,2);if(cv.width!==Math.round(w*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);return {cv,x,w,h}}
+function invCharts(){if(!invLast)return;const {a,b,Ra}=invLast,dv=invDev,SA=invSeries(a,dv),SB=invSeries(b,dv),A=a?.dev[dv];if(!SA)return;
+ const mute=cssCol('--mute'),line=cssCol('--line'),ink=cssCol('--ink'),bg=cssCol('--bg'),C=vz();
+ const n=SA.t.length,tmax=Math.max(SA.t[n-1],SB?SB.t.at(-1):0,1),L=38,Rm=8,hi=invHover;
+ const tline=(g,arr,S,col,wd,Y,X,alpha=1)=>{if(!S)return;g.x.globalAlpha=alpha;g.x.strokeStyle=col;g.x.lineWidth=wd;g.x.lineJoin='round';g.x.beginPath();const st=Math.max(1,Math.floor(S.t.length/(g.w*1.5)));for(let i=0;i<S.t.length;i+=st){const xx=X(S.t[i]),yy=Y(arr(S)[i]);i?g.x.lineTo(xx,yy):g.x.moveTo(xx,yy)}g.x.stroke();g.x.globalAlpha=1};
+ const axes=(g,lo,hiV,unit,Y,X)=>{g.x.font='10px Inter,sans-serif';g.x.fillStyle=mute;g.x.strokeStyle=line;g.x.lineWidth=1;const st=niceStep((hiV-lo)/4);for(let v=Math.ceil(lo/st)*st;v<=hiV;v+=st){const y=Y(v);g.x.beginPath();g.x.moveTo(L,y);g.x.lineTo(g.w-Rm,y);g.x.stroke();g.x.fillText(fx(v,st<1?1:0),2,y+3)}g.x.fillText(unit,2,10);const ts=niceStep(tmax/5);for(let t=0;t<=tmax;t+=ts)g.x.fillText(fx(t)+'s',X(t)-6,g.h-2)};
+ const cross=(g,X,rows)=>{if(hi==null)return;const xx=X(hi);g.x.strokeStyle=ink;g.x.globalAlpha=.5;g.x.lineWidth=1;g.x.beginPath();g.x.moveTo(xx,6);g.x.lineTo(xx,g.h-14);g.x.stroke();g.x.globalAlpha=1;
+  const txt=[fx(hi,1)+' s',...rows];g.x.font='11px Inter,sans-serif';const tw=Math.max(...txt.map(s=>g.x.measureText(s).width))+12,bx=xx+tw+12>g.w?xx-tw-6:xx+6;g.x.fillStyle=bg;g.x.strokeStyle=line;g.x.beginPath();g.x.roundRect(bx,8,tw,txt.length*14+6,6);g.x.fill();g.x.stroke();g.x.fillStyle=ink;txt.forEach((s,i)=>g.x.fillText(s,bx+6,22+i*14))};
+ const at=(S,arr)=>{if(!S||hi==null)return NaN;const i=Math.min(S.t.length-1,Math.max(0,Math.round(hi/INV_DT)));return arr[i]};
+ // 温度
+ let g=invCanvas('ivT');if(g){const lo=Math.min(invCond.Tamb,invCond.Tw0)-5,hiV=Math.max(A.tjmax+10,...[SA.tj,SB?.tj].filter(Boolean).map(r=>Math.max(...r)))+5,Y=v=>8+(1-(v-lo)/(hiV-lo))*(g.h-24),X=t=>L+t/tmax*(g.w-L-Rm);
+  axes(g,lo,hiV,'°C',Y,X);g.x.setLineDash([4,3]);g.x.strokeStyle=mute;g.x.beginPath();g.x.moveTo(L,Y(A.tjmax));g.x.lineTo(g.w-Rm,Y(A.tjmax));g.x.stroke();g.x.setLineDash([]);
+  tline(g,S=>S.tj,SB,C.s1,1.5,Y,X,.35);tline(g,S=>S.tw,SA,C.s3,2,Y,X);tline(g,S=>S.tj,SA,C.s1,2,Y,X);
+  cross(g,X,[`Tj ${fx(at(SA,SA.tj))} °C`,`冷却水 ${fx(at(SA,SA.tw),1)} °C`,...(SB?[`比較車 Tj ${fx(at(SB,SB.tj))} °C`]:[])]);g.cv.dataset.tmax=tmax}
+ g=invCanvas('ivP');if(g){const hiV=Math.max(1,...SA.pinv,...SA.pmot)*1.08,Y=v=>8+(1-v/hiV)*(g.h-24),X=t=>L+t/tmax*(g.w-L-Rm);axes(g,0,hiV,'kW',Y,X);
+  tline(g,S=>S.pmot,SA,C.s7,2,Y,X);tline(g,S=>S.pinv,SA,C.s2,2,Y,X);cross(g,X,[`インバーター ${fx(at(SA,SA.pinv),2)} kW`,`モーター ${fx(at(SA,SA.pmot),2)} kW`]);g.cv.dataset.tmax=tmax}
+ // コース上の色分け
+ g=invCanvas('ivM');if(g&&Ra.kind!=='course'){// コース以外：車速の時系列を指標で色分け
+  const Lg=a.L,arr=invMetric==='pinv'?SA.pinv:invMetric==='tw'?SA.tw:SA.tj,u=invMetric==='pinv'?' kW':' °C';let lo=1e9,hv=-1e9,vm=1;for(const v of arr){lo=Math.min(lo,v);hv=Math.max(hv,v)}if(hv-lo<1e-6)hv=lo+1;[lo,hv]=invRange(lo,hv);for(const r of Lg)vm=Math.max(vm,r.v);
+  const col=invColFn(lo,hv,C),X=t=>L+t/tmax*(g.w-L-Rm),Y=v=>8+(1-v/(vm*1.05))*(g.h-24);axes(g,0,vm*1.05,'km/h',Y,X);
+  g.x.lineWidth=3;g.x.lineCap='round';const st=Math.max(1,Math.floor(n/1500));let pr=null;for(let i=0;i<n;i+=st){const r=Lg[SA.idx[i]];if(!r)continue;const p=[X(SA.t[i]),Y(r.v)];if(pr){g.x.strokeStyle=col(arr[i]);g.x.beginPath();g.x.moveTo(pr[0],pr[1]);g.x.lineTo(p[0],p[1]);g.x.stroke()}pr=p}
+  cross(g,X,[]);$('#ivMlo').textContent=fx(lo,invMetric==='pinv'?1:0)+u;$('#ivMhi').textContent=fx(hv,invMetric==='pinv'?1:0)+u;$('#ivMramp').style.background=`linear-gradient(90deg,${invRampCols(C).join(',')})`;g.cv.dataset.tmax=tmax}
+ else if(g){const Lg=a.L,arr=invMetric==='pinv'?SA.pinv:invMetric==='tw'?SA.tw:SA.tj,u=invMetric==='pinv'?' kW':' °C';let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const r of Lg){x0=Math.min(x0,r.x);x1=Math.max(x1,r.x);y0=Math.min(y0,r.y);y1=Math.max(y1,r.y)}
+  const sc=Math.min((g.w-16)/Math.max(x1-x0,1),(g.h-16)/Math.max(y1-y0,1)),ox=(g.w-(x1-x0)*sc)/2,oy=(g.h-(y1-y0)*sc)/2,PX=r=>[ox+(r.x-x0)*sc,g.h-oy-(r.y-y0)*sc];
+  let lo=1e9,hv=-1e9;for(const v of arr){lo=Math.min(lo,v);hv=Math.max(hv,v)}if(hv-lo<1e-6)hv=lo+1;[lo,hv]=invRange(lo,hv);const col=invColFn(lo,hv,C);
+  g.x.lineWidth=4;g.x.lineCap='round';const st=Math.max(1,Math.floor(n/1500));let pr=null;for(let i=0;i<n;i+=st){const r=Lg[SA.idx[i]];if(!r)continue;const p=PX(r);if(pr){g.x.strokeStyle=col(arr[i]);g.x.beginPath();g.x.moveTo(pr[0],pr[1]);g.x.lineTo(p[0],p[1]);g.x.stroke()}pr=p}
+  if(hi!=null){const i=Math.min(n-1,Math.max(0,Math.round(hi/INV_DT))),r=Lg[SA.idx[i]];if(r){const p=PX(r);g.x.fillStyle=ink;g.x.strokeStyle=bg;g.x.lineWidth=2;g.x.beginPath();g.x.arc(p[0],p[1],5,0,7);g.x.fill();g.x.stroke()}}
+  $('#ivMlo').textContent=fx(lo,invMetric==='pinv'?1:0)+u;$('#ivMhi').textContent=fx(hv,invMetric==='pinv'?1:0)+u;$('#ivMramp').style.background=`linear-gradient(90deg,${invRampCols(C).join(',')})`}
+ // 動作点（トルク×回転数）：滞在時間の濃淡（対数）＋モーターの性能の外形線（最大トルク）
+ g=invCanvas('ivO');if(g&&A){const per=A.per.filter(p=>p.full);let rd=1,td=1;for(const p of per)for(let i=0;i<p.full.T.length;i++){rd=Math.max(rd,p.full.rpm[i]);td=Math.max(td,Math.abs(p.full.T[i]))}
+  const rM=Math.max(rd*1.12,3000),envs=(a.axles?.some(x=>x.mc)?a.axles.filter(x=>x.mc):[{n:'',mc:a.mc}]).map(x=>({n:x.n,e:motorEnvelope(x.mc,rM)})),dif=envs.length>1&&JSON.stringify(envs[0].e.mot)!==JSON.stringify(envs[1].e.mot),env=envs.at(-1).e,rmax=env.rpm.at(-1),tq=Math.max(td,...envs.map(x=>Math.max(x.e.mot[0],-x.e.gen[0])))*1.08,B=g.h-16,X=r=>L+r/rmax*(g.w-L-Rm),Y=t=>8+(1-(t+tq)/(2*tq))*(B-8);
+  const NX=Math.max(24,Math.round((g.w-L-Rm)/7)),NY=Math.max(20,Math.round((B-8)/7)),H=new Float32Array(NX*NY);let hm=0;
+  for(const p of per)for(let i=0;i<p.full.T.length;i++){const ix=Math.min(NX-1,Math.floor(p.full.rpm[i]/rmax*NX)),iy=Math.min(NY-1,Math.max(0,Math.floor((p.full.T[i]+tq)/(2*tq)*NY)));const k=iy*NX+ix;H[k]+=INV_DT;if(H[k]>hm)hm=H[k]}
+  const seq=C.seq,hcol=invColFn(0,1,C,seq),lg=Math.log(1+hm/INV_DT),cw=(g.w-L-Rm)/NX,ch=(B-8)/NY;
+  for(let iy=0;iy<NY;iy++)for(let ix=0;ix<NX;ix++){const c=H[iy*NX+ix];if(!c)continue;const f=Math.log(1+c/INV_DT)/lg;g.x.fillStyle=hcol(.12+.88*f);g.x.fillRect(L+ix*cw,8+(NY-1-iy)*ch,cw+.5,ch+.5)}
+  g.x.font='10px Inter,sans-serif';g.x.fillStyle=mute;g.x.strokeStyle=line;g.x.lineWidth=1;g.x.beginPath();g.x.moveTo(L,Y(0));g.x.lineTo(g.w-Rm,Y(0));g.x.stroke();
+  const ts=niceStep(tq/2);for(let t=-Math.floor(tq/ts)*ts;t<=tq;t+=ts)g.x.fillText((t>0?'+':'')+fx(t),2,Y(t)+3);g.x.fillText('N·m',2,8);const rs=niceStep(rmax/4);for(let r=0;r<=rmax;r+=rs)g.x.fillText(fx(r),X(r)-8,g.h-2);
+  g.x.fillText('力行',g.w-Rm-26,18);g.x.fillText('回生',g.w-Rm-26,B-6);
+  // 外形線（力行・回生）
+  g.x.strokeStyle=ink;g.x.lineWidth=2;g.x.lineJoin='round';for(const {n,e} of (dif?envs:[envs.at(-1)])){g.x.setLineDash(dif&&n==='前'?[6,4]:[]);for(const arr of [e.mot,e.gen]){g.x.beginPath();e.rpm.forEach((r,i)=>i?g.x.lineTo(X(r),Y(arr[i])):g.x.moveTo(X(r),Y(arr[i])));g.x.stroke()}}g.x.setLineDash([]);
+  $('#ivOleg').innerHTML=dif?envs.map(x=>`<span><i style="background:var(--ink)${x.n==='前'?';opacity:.5':''}"></i>${x.n}のモーターの外形${x.n==='前'?'（点線）':''}</span>`).join(''):'<span><i style="background:var(--ink)"></i>モーターの性能の外形（最大トルク）</span>';
+  g.cv.dataset.nx=NX;g.cv.dataset.ny=NY;invOgrid={H,NX,NY,rmax,tq,L,Rm,B};
+  if(invOhov){const {ix,iy}=invOhov;if(ix>=0&&ix<NX&&iy>=0&&iy<NY){const c=H[iy*NX+ix],r0=ix/NX*rmax,t0=iy/NY*2*tq-tq,txt=[`${fx(r0)}〜${fx(r0+rmax/NX)} rpm`,`${fx(t0)}〜${fx(t0+2*tq/NY)} N·m`,`滞在 ${fx(c,1)} s`];
+   g.x.strokeStyle=ink;g.x.lineWidth=1.5;g.x.strokeRect(L+ix*cw,8+(NY-1-iy)*ch,cw,ch);g.x.font='11px Inter,sans-serif';const tw=Math.max(...txt.map(t=>g.x.measureText(t).width))+12,bx=Math.min(g.w-tw-4,L+ix*cw+cw+6),by=Math.max(8,Math.min(B-50,8+(NY-1-iy)*ch-20));g.x.fillStyle=bg;g.x.strokeStyle=line;g.x.beginPath();g.x.roundRect(bx,by,tw,txt.length*14+6,6);g.x.fill();g.x.stroke();g.x.fillStyle=ink;txt.forEach((t,i)=>g.x.fillText(t,bx+6,by+14+i*14))}}
+  $('#ivOhi').textContent=`長い（${fx(hm,1)} s/マス）`;$('#ivOramp').style.background=`linear-gradient(90deg,${[.12,.34,.56,.78,1].map(hcol).join(',')})`}}
+// CSS の色（light-dark() を含む）を canvas で使える rgb に解決する
+const cssProbe=document.createElement('span');cssProbe.style.display='none';document.body.appendChild(cssProbe);
+function cssCol(v){cssProbe.style.color=`var(${v})`;return getComputedStyle(cssProbe).color}
+function niceStep(r){const p=10**Math.floor(Math.log10(r||1)),m=r/p;return (m<1.5?1:m<3?2:m<7?5:10)*p}
+for(const ev of ['pointermove','pointerdown'])document.addEventListener(ev,e=>{const cv=e.target.closest?.('#ivT,#ivP,#ivM:not(.map)');if(!cv)return;const r=cv.getBoundingClientRect(),tm=+cv.dataset.tmax||1;invHover=Math.min(tm,Math.max(0,(e.clientX-r.left-38)/(r.width-46)*tm));invCharts()},{passive:true});
+document.addEventListener('pointermove',e=>{const cv=e.target.closest?.('#ivO');if(!cv||!invOgrid){if(invOhov&&!e.target.closest?.('#ivO')){invOhov=null;invCharts()}return}const r=cv.getBoundingClientRect(),G=invOgrid,x=e.clientX-r.left,y=e.clientY-r.top,ix=Math.floor((x-G.L)/(r.width-G.L-G.Rm)*G.NX),iy=G.NY-1-Math.floor((y-8)/(G.B-8)*G.NY);const nh=ix>=0&&ix<G.NX&&iy>=0&&iy<G.NY?{ix,iy}:null;if(JSON.stringify(nh)!==JSON.stringify(invOhov)){invOhov=nh;invCharts()}},{passive:true});
+$('#invClose').onclick=()=>$('#invModal').classList.remove('on');
+$('#invModal').onclick=e=>{if(e.target.id==='invModal')$('#invModal').classList.remove('on')};
+addEventListener('resize',()=>{if($('#invModal').classList.contains('on'))invCharts()});
+
+// まとめて測る（画面なしで最後まで計算）：この車と比較車、選んだコースまたは全コース
+async function measure(all){if(simOn)stopSim();const list=simKind==='course'?(all?COURSES.map(c=>c.id):[$('#sCourse').value]):simKind==='cyc'?(all?CYCLES.map(c=>c.id):[$('#sCyc').value]):[null],key=simKind==='cyc'?'cycle':'course',tm=simKind==='course'?900:simKind==='cyc'?4000:30;
+ const SA=JSON.parse(JSON.stringify(S)),SB=cmpSpec(),out=[];$('#sMeas').disabled=$('#sMeasAll').disabled=$('#sGo').disabled=true;
+ try{for(const id of list){const base=runSpec(),spec=id?{...base,[key]:id}:base;
+  $('#simRes').innerHTML=`<p class="msg">計算中… ${esc(specName(spec))}（${out.length+1}/${list.length}）</p>`;await new Promise(r=>setTimeout(r,20));
+  const a=runToEnd(SA,spec,tm);await new Promise(r=>setTimeout(r,0));const b=SB?runToEnd(SB,spec,tm):null;out.push({id,spec,a,b})}}
+ finally{$('#sMeas').disabled=$('#sMeasAll').disabled=$('#sGo').disabled=false}
+ run=out.at(-1).a.R;ghost=out.at(-1).b?.R||null;run.spec=out.at(-1).spec;lastCmp=out.map(x=>({nm:specName(x.spec),cmp:SB?cmpName():'',A:x.a.res,B:x.b?.res}));measOut=out;invSel=out.length-1;
+ const one=out.length===1,o=out[0],isCyc=key==='cycle'&&simKind==='cyc',course=isCyc?'cyc':!!o.id;
+ const fmtLap=x=>x.res.failed?'中断':fx(x.res.lap,2)+' s';
+ $('#simRes').innerHTML=`<h3>まとめて測った結果</h3>${SB?`<p class="msg">比較車：${esc(cmpName())}</p>`:''}${one?resTable(o.a.res,o.b?.res,course,'この車','比較車')+(course===true?secTable(o.a.res,o.b?.res):''):''}
+ ${isCyc&&!one?cycSummary(out,SB):''}${course===true&&!one?`<table><thead><tr><th>コース・走り方</th><th class="r">この車</th>${SB?`<th class="r">比較車</th><th class="r">差</th>`:''}<th class="r">エネルギー</th></tr></thead><tbody>${out.map(x=>{const d=x.b?x.a.res.lap-x.b.res.lap:NaN;return `<tr><td>${esc(COURSES.find(c=>c.id===x.id).name)}</td><td class="r num">${fmtLap(x.a)}</td>${x.b?`<td class="r num">${fmtLap(x.b)}</td><td class="d num ${Number.isFinite(d)?(d<0?'dn':'up'):''}">${Number.isFinite(d)?(d>0?'+':'')+fx(d,2):''}</td>`:''}<td class="r num">${fx(x.a.res.Ekwh,2)} kWh</td></tr>`}).join('')}</tbody></table>`:''}
+ <div id="invRes"></div><p class="msg">画面なしで最後まで計算した値です（干渉の判定は▶走らせたときだけ）。ロガーは最後の${isCyc?'モード':'コース'}を表示しています。${isCyc?'電費は電池から見た値で、充電の損失を含みません。':''}</p>`;
+ invStart(run,ghost,lastCmp.at(-1),!one);drawLog()}
+function cycSummary(out,SB){const ice=out[0].a.res.ice,v=r=>ice?fx(r.kmL,1)+' km/L':fx(r.whkm)+' Wh/km',rg=r=>ice?'—':fx(r.range)+' km';
+ return `<table><thead><tr><th>試験モード</th><th class="r">${ice?'参考燃費':'電費'}</th><th class="r">${ice?'':'航続'}</th>${SB?'<th class="r">比較車</th><th class="r">航続</th>':''}</tr></thead><tbody>${out.map(x=>`<tr><td>${esc(CYCLES.find(c=>c.id===x.id).name)}</td><td class="r num">${v(x.a.res)}</td><td class="r num">${rg(x.a.res)}</td>${x.b?`<td class="r num">${x.b.res.ice?fx(x.b.res.kmL,1)+' km/L':fx(x.b.res.whkm)+' Wh/km'}</td><td class="r num">${x.b.res.ice?'—':fx(x.b.res.range)+' km'}</td>`:''}</tr>`).join('')}${(()=>{const u=out.find(x=>x.id==='udds'),h=out.find(x=>x.id==='hwfet');if(!u||!h)return '';const cmb=k=>.55*u[k].res.whkm+.45*h[k].res.whkm,kwh=u.a.res.kwh,ice=u.a.res.ice;if(ice)return '';const c=cmb('a'),cb=u.b?cmb('b'):NaN;
+  return `<tr><td>EPA 複合（市街地55%・高速45%）</td><td class="r num">${fx(c)} Wh/km</td><td class="r num">${fx(kwh/c*1000)} km</td>${u.b?`<td class="r num">${fx(cb)} Wh/km</td><td class="r num">${fx(u.b.res.kwh/cb*1000)} km</td>`:''}</tr>`})()}</tbody></table>${out.some(x=>['udds','hwfet','us06'].includes(x.id))?'<p class="msg">EPA の値は台上の測定値そのもので、ラベル値（実走行に合わせて約0.7倍する補正）ではありません。</p>':''}`}
+$('#sMeas').onclick=()=>measure(false);$('#sMeasAll').onclick=()=>measure(true);
+{const sy=()=>{const c=COURSES.find(c=>c.id===$('#sCourse').value);$('#sStyle').disabled=!c||c.mode==='pace'};$('#sCourse').addEventListener('change',sy);setTimeout(sy,0)}   // ふだんの運転（ペース指定）では走り方は使わない
+cmpOptions();setKind('course');
+
+
+
+// ---------- 保存・レポート ----------
+$('#bJson').onclick=()=>{$('#jsonTa').value=JSON.stringify(S,null,1);$('#jMsg').textContent='';$('#modal').classList.add('on')};
+$('#jClose').onclick=()=>$('#modal').classList.remove('on');
+$('#modal').onclick=e=>{if(e.target.id==='modal')$('#modal').classList.remove('on')};
+const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){toast('コピーできませんでした。手動で選択してコピーしてください')}};
+$('#jCopy').onclick=()=>copy($('#jsonTa').value,'JSONをコピーしました');
+$('#jLoad').onclick=()=>{try{const o=JSON.parse($('#jsonTa').value);if(!o.veh||!Array.isArray(o.comps))throw new Error('veh と comps が必要です');
+ o.comps.forEach(c=>{c.id=c.id||nid();c.vis=c.vis!==false;['L','W','H','m','clr','x','y','z','rx','ry','rz'].forEach(k=>c[k]=+c[k]||0);c.name=String(c.name||'部品');if(!CATS[c.cat])c.cat='ot'});
+ snapshot();restore(JSON.stringify(o));$('#modal').classList.remove('on');toast('読み込みました')}catch(e){$('#jMsg').textContent='読み込めません: '+e.message}};
+$('#jReset').onclick=()=>{snapshot();restore(JSON.stringify(defaults()));$('#modal').classList.remove('on');toast('サンプル配置に戻しました（元に戻す可）')};
+$('#bReport').onclick=()=>{const d=dyn(),an=angles(),{iss}=lastA;
+ const t=[`EVレイアウト×実コース 検討レポート（${new Date().toLocaleString('ja-JP')}）`,'',`■ 車両: WB ${S.veh.L} / トレッド ${S.veh.T} / 全長 ${S.veh.OL} / 全幅 ${S.veh.Wd} / 全高 ${S.veh.Ht} mm`,
+ `■ 総質量 ${fx(d.m)} kg（EV部品 ${fx(d.mc)} kg）／重心 X ${fx(d.xcg)} Y ${fx(d.ycg)} Z ${fx(d.zcg)} mm／前軸 ${fx(d.front,1)}%`,
+ `■ Iz ${fx(d.Iz)} kg·m²／SSF ${fx(d.ssf,2)}／ロール勾配 ${fx(d.rollG,2)} °/G／US勾配 ${fx(d.Kus,2)} °/G／ばね上固有振動数 前 ${fx(d.fF,2)} 後 ${fx(d.fR,2)} Hz`,
+ `■ アプローチ ${fx(an.ap,1)}°／ブレークオーバー ${fx(an.bo,1)}°／デパーチャー ${fx(an.dp,1)}°／部品最低地上高 ${fx(an.gmin)} mm`,'',
+ `■ 干渉・注意 ${iss.length}件`,...iss.map(i=>`  [${i.l==='e'?'干渉':'注意'}] ${i.t} — ${i.d}`),'','■ 部品一覧（名称, X, Y, Z, L×W×H, 質量）',...S.comps.map(c=>`  ${c.name}, ${c.x}, ${c.y}, ${c.z}, ${c.L}×${c.W}×${c.H}, ${c.m} kg${c.vis?'':'（非表示）'}`)].join('\n');
+ const rr=[];for(const c of lastCmp||[]){const A=c.A,B=c.B,f=(v,d=2)=>Number.isFinite(v)?fx(v,d):'—';
+  rr.push('',`■ 走行: ${c.nm}${c.cmp?'（比較車: '+c.cmp+'）':''}`);
+  if(A.cycle)rr.push(`  ${A.ice?'参考燃費 '+f(A.kmL,1)+' km/L':'電費 '+f(A.whkm,0)+' Wh/km・航続 '+f(A.range,0)+' km'}${B?'（比較車 '+(B.ice?f(B.kmL,1)+' km/L':f(B.whkm,0)+' Wh/km・'+f(B.range,0)+' km')+'）':''}`);
+  else if(A.lap!==undefined){rr.push(`  タイム ${f(A.lap)} s${B?'（比較車 '+f(B.lap)+' s、差 '+(A.lap-B.lap>0?'+':'')+f(A.lap-B.lap)+' s）':''}・エネルギー ${f(A.Ekwh,3)} kWh・はみ出し最大 ${f(Math.max(A.offMax,0))} m`);
+   (A.secs||[]).forEach((q,i)=>{const d=B?.secs?.[i]?q.t-B.secs[i].t:NaN;rr.push(`  区間 ${q.n}: ${f(q.t)} s${Number.isFinite(d)?'（差 '+(d>0?'+':'')+f(d)+' s）':''}・最低速 ${f(q.vmin,0)} km/h`)})}
+  if(A.inv){const iv=(x,k)=>`損失 ${f(x.Eloss,0)} Wh・Tjピーク ${f(x.TjMax,0)} °C・寿命消費 ${Number.isFinite(x.D)?(x.D*1e6).toPrecision(2):'—'} ppm`;rr.push(`  インバーター SiC: ${iv(A.inv)}${B?.inv?'（比較車 '+iv(B.inv)+'）':''}`,`  インバーター IGBT: ${iv(A.inv.igbt)}${B?.inv?'（比較車 '+iv(B.inv.igbt)+'）':''}`)}}
+ copy(t+rr.join('\n'),'レポートをコピーしました')};
+
+// ---------- テーマ・描画ループ ----------
+function theme(){const bg=getComputedStyle(vp).backgroundColor;scene.background=new THREE.Color(bg);const dark=scene.background.getHSL({}).l<.5;
+ cgMark.children[1].material.color.set(dark?0xeeeeee:0x111111);cgMark.getObjectByName('ln').material.color.set(dark?0xeeeeee:0x111111)}
+new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
+const _p=new V3();
+const outdoor=()=>simOn&&view==='persp';
+// 描く直前の用意：空・太陽の位置を合わせる（動画の書き出しでも使う）
+function preDraw(){camRange();orbit.update();look.frame(cam,carG.position,outdoor())}
+const movie=createMovie({THREE,renderer,look,pcam,vp,resize,startSim,stopSim,simFrame,preDraw,setCam,tick,poseMain,poseGhost,snd:SND,toast,esc,CAMS,
+ get simOn(){return simOn},get run(){return run},get ghost(){return ghost},get simLast(){return simLast},get S(){return S},get camMode(){return camMode},get kind(){return simKind},mul:v=>simMul=v,wheelRatio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
+movieBusy=()=>movie.busy;
+function loop(now){requestAnimationFrame(loop);if(movie.busy)return;look.tick(now);
+ if(simOn)simFrame(now);
+ if(hintG.children.length){const k=.55+.45*Math.abs(Math.sin((now-hintT)/260));for(const o of hintG.children)o.material.opacity=k}
+ preDraw();look.render(cam);
+ if(lblOn){const w=vp.clientWidth,h=vp.clientHeight;for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const lb=m.userData.lbl;
+  if(!m.visible){lb.style.display='none';continue}m.getWorldPosition(_p);_p.y+=m.scale.y/2+.04;_p.project(cam);
+  if(_p.z>1||_p.z<-1){lb.style.display='none';continue}lb.style.display='';lb.style.left=((_p.x+1)/2*w)+'px';lb.style.top=((1-_p.y)/2*h)+'px'}}}
+
+updCls();buildVehicle();rebuildComps();theme();setView('persp');refresh();updUndo();requestAnimationFrame(loop);
+addEventListener('error',e=>toast('エラー: '+e.message));
+</script>
+<script type="module" src="js/mobile.js"></script>
+</body>
+</html>

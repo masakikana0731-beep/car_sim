@@ -1,0 +1,74 @@
+/* スマホ用の簡易UI（幅900px以下だけ）。PC表示では何も出さない。
+   3D＋簡易パネル＋下部ボタン。詳細は下から出るシート（右の解析タブ・左の部品一覧をそのまま使う）。 */
+#mPanel,#mNav,.mSheetHd,#mMore,#mScrim{display:none}
+@media(max-width:900px){
+ :root{--mNavH:58px;--mHdrH:50px}
+ html,body{height:100%}
+ body{overflow:hidden}
+ header.top{height:var(--mHdrH);gap:8px;padding:0 10px;overflow:hidden}
+ header.top>*{display:none!important}
+ header.top>.brand,header.top>#clsBtn,header.top>#mMore{display:flex!important}
+ header.top>.brand{font-size:15px;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap}
+ header.top>#clsBtn .cico{width:44px;height:21px}
+ header.top>#clsBtn{margin-left:auto;flex:0 1 auto;max-width:52vw;height:38px}
+ #mMore{flex:none}
+ #mMore{display:flex;align-items:center;justify-content:center;width:42px;height:38px;padding:0;font-size:20px;line-height:1}
+ /* 「⋯」で上部バーの全操作をパネルとして出す */
+ body.mMenu header.top{position:fixed;left:0;right:0;top:0;z-index:45;height:auto;flex-wrap:wrap;padding:10px;gap:8px;background:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+ body.mMenu header.top>*{display:flex!important}
+ body.mMenu header.top>.sep{display:none!important}
+ body.mMenu header.top>.brand{flex:1 0 100%}
+ body.mMenu header.top>#cls{display:none!important}
+ body.mMenu header.top>#clsBtn{margin-left:0}
+ body.mMenu header.top>#clipX{flex:1 1 120px}
+ body.mMenu header.top>.sum{margin-left:0;flex:1 0 100%}
+ body.mMenu header.top>#mMore{position:absolute;right:10px;top:8px}
+ main.app{height:calc(100dvh - var(--mHdrH) - var(--mNavH));display:flex;flex-direction:column;overflow:hidden}
+ section.view{flex:1 1 auto;height:auto;min-height:0}
+ /* 簡易パネル */
+ #mPanel{display:flex;flex-direction:column;gap:6px;flex:none;max-height:38vh;overflow:auto;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel);font-size:13px}
+ #mPanel .mRow{display:flex;gap:6px;align-items:center}
+ #mPanel .mRow>select{flex:1 1 0;height:40px;font-size:16px}
+ #mPanel .seg{flex:none}
+ #mPanel .seg button{height:34px;padding:0 9px;font-size:13px}
+ #mPanel .mGo{flex:none;min-width:96px;height:40px}
+ #mPanel .mLbl{color:var(--mute);font-size:12px;flex:none}
+ #mPanel .mStat{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+ #mPanel .mStat .pill{font-size:12px;padding:2px 9px}
+ #mPanel .mSel{display:flex;gap:6px;align-items:center;margin-left:auto;font-size:12px}
+ #mPanel .mSel b{font-weight:600;max-width:36vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #mPanel .mSel .btn{height:30px;min-height:30px;font-size:12px;padding:0 9px}
+ #mRes{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:4px}
+ #mRes:empty{display:none}
+ #mRes div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+ #mRes small{display:block;color:var(--mute);font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #mRes b{font:700 15px/1.25 "Space Grotesk",Inter,sans-serif}
+ #mRes b small{display:inline;color:var(--mute);font:500 11px Inter,sans-serif;margin-left:2px}
+ #mRes em{font-style:normal;font-size:11.5px;margin-left:4px}
+ #mRes a{align-self:center;justify-self:start;font-size:12px;color:var(--mintInk);cursor:pointer;text-decoration:underline;border:0;padding:4px}
+ /* 下部ボタン */
+ #mNav{display:flex;position:fixed;left:0;right:0;bottom:0;height:var(--mNavH);z-index:35;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+ #mNav button{flex:1 1 0;border:0;background:none;cursor:pointer;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--mute);border-top:2px solid transparent}
+ #mNav button span{font-size:17px;line-height:1}
+ #mNav button.on{color:var(--ink);border-top-color:var(--ink);font-weight:600}
+ /* シート（右の解析パネルと左の部品一覧を流用） */
+ aside.right,aside.left{position:fixed;left:0;right:0;bottom:var(--mNavH);height:min(52dvh,560px);z-index:30;border:0!important;border-top:1px solid var(--line)!important;border-radius:14px 14px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.22);transform:translateY(110%);visibility:hidden;transition:transform .22s ease,height .22s ease,visibility 0s .22s;display:flex;flex-direction:column;overflow:hidden;padding:0}
+ aside.left .lib,aside.left .list,aside.left h3{margin-left:12px;margin-right:12px}
+ aside.left>.mBody{overflow:auto;flex:1;padding-bottom:12px}
+ body.mSheetR aside.right,body.mSheetL aside.left{transform:none;visibility:visible;transition:transform .22s ease,height .22s ease}
+ body.mFull aside.right,body.mFull aside.left{height:calc(100dvh - var(--mNavH) - 8px)}
+ aside.right #tabs{display:none}
+ aside.right .pane{overflow:auto;flex:1}
+ .mSheetHd{display:flex;align-items:center;gap:6px;padding:4px 8px 6px 14px;flex:none;border-bottom:1px solid var(--line);background:var(--bg);position:relative}
+ .mSheetHd:before{content:'';position:absolute;left:50%;top:5px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--line)}
+ .mSheetHd b{flex:1;font-size:14px;padding-top:10px}
+ .mSheetHd .btn{height:36px;min-height:36px;padding:0 10px;font-size:13px;margin-top:8px}
+ #mScrim{display:block;position:fixed;inset:0;z-index:28;background:transparent;pointer-events:none}
+ body.mFull #mScrim{pointer-events:auto;background:rgba(0,0,0,.25)}
+ body.mMenu #mScrim{pointer-events:auto;background:rgba(0,0,0,.3);z-index:44}
+ /* 3D上の表示を少し整理 */
+ .cgbox{bottom:8px}
+ body.mSheetR .cgbox,body.mSheetL .cgbox{display:none}
+ #tabs{position:static}
+}
+@media(max-width:900px) and (prefers-reduced-motion:reduce){aside.right,aside.left{transition:none!important}}
