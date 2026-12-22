@@ -4,7 +4,7 @@
 //  標高（alt / ele / height）、加速度（ax・ay・az、なくてもよい）
 // コースの座標：岡山は OSM way 177330893 の最初の点、暗峠は国道308号の始点を原点にした平面（cars の変換に合わせて最小二乗で求めた係数、誤差 1 m 以下）
 // 速度がない記録は位置の差から求める。横G は「速度×進行方向の変化率」から求める（加速度センサーは向きが分からないので使わない）
-import { getTrack, nearest } from './track.js';
+import { getTrack, nearest, extGeo } from './track.js';
 const DEG = Math.PI / 180, RE = 6378137;
 export const GEO = {
   okayama: { lat0: 34.9199087, lon0: 134.224408, ax: 1.0000709, bx: 262.04, ay: .9932003, by: -506.995 },
@@ -32,11 +32,13 @@ function parseGPX(text) {
   return out;
 }
 function parseCSV(text) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim()), sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : lines[0].includes('\t') ? '\t' : ',';
+  // 見出しの行：緯度と経度の列がある最初の行（RaceChrono などは前に説明の行が数行ある。2026-12-11）
+  let lines = text.split(/\r?\n/).filter(l => l.trim()); const hk = lines.findIndex(l => /lat/i.test(l) && /lon|lng/i.test(l) || /緯度/.test(l) && /経度/.test(l)); if (hk > 0) lines = lines.slice(hk);
+  const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : lines[0].includes('\t') ? '\t' : ',';
   const split = l => l.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
   const H = split(lines[0]).map(h => h.toLowerCase()), find = (...re) => H.findIndex(h => re.some(r => r.test(h)));
   const iT = find(/^time|timestamp|seconds|^t\b|日時|時刻/), iLa = find(/^lat|latitude|緯度/), iLo = find(/^lon|^lng|longitude|経度/);
-  const iV = find(/speed|velocity|速度/), iA = find(/^alt|altitude|elev|height|標高|高度/);
+  const iV = find(/gps.*speed|^speed|speed \(|velocity|速度/) >= 0 ? find(/gps.*speed|^speed|speed \(|velocity|速度/) : find(/speed/), iA = find(/^alt|altitude|elev|height|標高|高度/);
   if (iLa < 0 || iLo < 0) throw new Error('緯度・経度の列が見つかりません（見出しに lat・lon が必要）');
   const kmh = iV >= 0 && /km\/?h/.test(H[iV]);
   const out = [];
@@ -55,7 +57,7 @@ export function parsePhoneLog(text) {
 // 記録をコースに重ねる。返り値：{ L: [{t, s, v(km/h), ay(G), alt, d(中心線からの距離 m)}], onTrack: 割合, ... }
 //  閉じたコース（岡山）：コントロールラインを越えるたびに周を数え、いちばん速い1周を使う。開いた道（暗峠）：スタートからゴールまで
 export function phoneToCourse(pts, trackId) {
-  const g = GEO[trackId]; if (!g) throw new Error('このコースには重ねられません');
+  const g = GEO[trackId] || extGeo(trackId); if (!g) throw new Error('このコースには重ねられません');
   const T = getTrack(trackId), L = T.N * T.ds, raw = [];
   let hint = -1;
   for (const p of pts) {

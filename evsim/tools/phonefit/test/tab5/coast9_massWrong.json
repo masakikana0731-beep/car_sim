@@ -1,0 +1,87 @@
+{
+ "format": "coastfit/1",
+ "car": "nvan",
+ "fit": {
+  "veh.CdA": 0.8471222253863407,
+  "veh.crr": 0.011804389448570813,
+  "CdACI": [
+   0.8439223353467503,
+   0.8504395053081112
+  ],
+  "crrCI": [
+   0.011706680288415492,
+   0.011924281477673444
+  ]
+ },
+ "wind": 2.194686880636455,
+ "gradeLeft": -0.04978933111607182,
+ "rmsN": 32.24750699682363,
+ "mass": 990,
+ "mEff": 1023.4150144798396,
+ "qh": 0.6138001230245974,
+ "both": true,
+ "hasVd": true,
+ "segs": [
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 16.355,
+   "tb": 74.235,
+   "dir": 1,
+   "v0": 97.6068,
+   "v1": 30.7404
+  },
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 113.915,
+   "tb": 219.055,
+   "dir": -1,
+   "v0": 98.4096,
+   "v1": 30.2796
+  },
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 258.735,
+   "tb": 316.615,
+   "dir": 1,
+   "v0": 97.6788,
+   "v1": 30.6108
+  },
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 356.295,
+   "tb": 461.435,
+   "dir": -1,
+   "v0": 98.4492,
+   "v1": 29.6784
+  },
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 501.115,
+   "tb": 558.995,
+   "dir": 1,
+   "v0": 97.9956,
+   "v1": 30.3012
+  },
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "how": "mark",
+   "ta": 598.675,
+   "tb": 703.815,
+   "dir": -1,
+   "v0": 98.6832,
+   "v1": 30.160800000000002
+  }
+ ],
+ "obd": [
+  {
+   "file": "/home/user/t5/coast9_massWrong.csv",
+   "vssRatio": 1.0010058106383242
+  }
+ ],
+ "warn": []
+}

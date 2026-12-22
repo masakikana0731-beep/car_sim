@@ -1,0 +1,18 @@
+{
+ "format": "evsim-params/1",
+ "car": "m3",
+ "set": {
+  "veh.fr*": 1.04
+ },
+ "opt": {
+  "planMul": 0.9179999999999999
+ },
+ "meta": {
+  "created": "2026-12-11T23:00:55+00:00",
+  "by": "python",
+  "name": "岡山 合わせ（例）",
+  "source": "fake_log_okayama.csv",
+  "rms_kmh": 0.928,
+  "method": "evsim.fit 格子 5×5×3回"
+ }
+}

@@ -1,0 +1,14 @@
+{
+  "_note": "tools/fetch_course.mjs が読む取得リスト。find＝名前で場所を探す（周回コース）、name_re＝道の名前（OSM の name に合う正規表現）、region＝探す範囲 [南, 西, 北, 東]。lenRef＝公表の長さ m（無ければ null）。width_m＝道幅（推定）。from/to [緯度, 経度] を書くと、その2点の間を通る道筋にする（名前で取れないとき用）。",
+  "courses": [
+    { "id": "suzuka", "name": "鈴鹿サーキット（国際レーシングコース）", "closed": true, "find": "鈴鹿サーキット|Suzuka Circuit", "region": [34.80, 136.48, 34.88, 136.60], "lenRef": 5807, "width_m": 12, "widthNote": "推定（10〜16m と言われる。区間ごとの値は未確認）", "notes": ["長さ 5.807 km は公表値。スタート位置・走る向きは推定（svg で確かめる）"] },
+    { "id": "central", "name": "セントラルサーキット", "closed": true, "find": "セントラルサーキット|Central Circuit", "region": [34.95, 134.85, 35.10, 135.00], "lenRef": 2804, "width_m": 11, "widthNote": "推定（公表値を確認できず）", "notes": ["兵庫県多可郡。長さ 2.804 km・13コーナー（Wikipedia 英語版）"] },
+    { "id": "omote_rokko", "name": "表六甲ドライブウェイ", "name_re": "表六甲ドライブウェイ", "region": [34.70, 135.18, 34.80, 135.30], "lenRef": 4600, "vLimit": 40, "notes": ["約 4.6 km・上り約 408 m・平均 8.9%・最大 14%（自転車の走行記録サイト ctyeh.com の値）", "制限速度 40 km/h は推定"] },
+    { "id": "ura_rokko", "name": "裏六甲ドライブウェイ", "name_re": "裏六甲ドライブウェイ", "region": [34.73, 135.20, 34.82, 135.30], "lenRef": null, "vLimit": 40, "notes": ["制限速度は推定"] },
+    { "id": "ashiu", "name": "芦有ドライブウェイ", "name_re": "芦有ドライブウェイ|芦有道路", "region": [34.72, 135.24, 34.82, 135.35], "lenRef": null, "vLimit": 40, "notes": ["有料道路。制限速度は推定"] },
+    { "id": "nishi_rokko", "name": "西六甲ドライブウェイ", "name_re": "西六甲ドライブウェイ", "region": [34.68, 135.10, 34.78, 135.25], "lenRef": null, "vLimit": 40, "notes": ["制限速度は推定"] },
+    { "id": "shigi_ikoma", "name": "信貴生駒スカイライン", "name_re": "信貴生駒スカイライン", "region": [34.58, 135.62, 34.72, 135.72], "lenRef": null, "vLimit": 40, "notes": ["有料道路。制限速度は推定"] },
+    { "id": "hanna", "name": "阪奈道路", "name_re": "阪奈道路", "region": [34.66, 135.60, 34.72, 135.80], "lenRef": null, "vLimit": 60, "notes": ["上り下りが分かれた片側2車線の区間あり。制限速度は推定"] },
+    { "id": "jusan", "name": "十三峠", "name_re": "十三峠", "region": [34.60, 135.60, 34.66, 135.70], "lenRef": null, "vLimit": 30, "notes": ["OSM で道の名前として付いていない可能性あり。取れないときは from/to（ふもとと峠の緯度経度）を書く"] }
+  ]
+}

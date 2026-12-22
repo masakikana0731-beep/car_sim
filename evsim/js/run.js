@@ -1,12 +1,14 @@
 // 走行の実行：試験（平坦路のパターン）と実コース。リアルタイム表示とまとめて測る（画面なし）の両方で使う
 import { G, DEG, createVehicle, place, step, smo, driveForceMax, liftForce } from './physics.js';
-import { massProps } from './mass.js';
-import { coursePlan, nearest } from './track.js';
+import { massProps, roadLoad } from './mass.js';
+import { coursePlan, nearest, TRACKDATA } from './track.js';
 import { CYCLES, batteryKwh } from './cycles.js';
 import { BRK_CMD, brkCap } from './ggv.js';
 import { makeRough, roughAt, classGain, SURF_CLASS } from './roughness.js';
 const RCACHE = new Map();
 import { createMPC } from './mpc.js';
+import { extSummary } from './ext.js';
+import { iceLogFields, iceThermMark } from './icetherm.js';   // エンジンの熱と負担（2026-12-12）
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const DT = .0005;
 // エンジン車の参考燃費用（どれも仮定）：エンジンの平均の正味熱効率、ガソリンの発熱量 32.0 MJ/L、アイドリング 0.7 L/h
@@ -14,7 +16,7 @@ export const ICE_EFF = .25, FUEL_MJ = 32.0, IDLE_LH = .7;
 const SLP = 3;   // スラローム1周期 [s]
 // 開いた道（暗峠）のライン追従の前方注視距離 Ld = clamp(LDA + LDB·u, LDM, 26) [m]。狭い道でコーナーの内側を切らないよう短め（2026-12-09 調整）
 const LDA = 2, LDB = .4, LDM = 3;
-export const DRV = { ca: 4, cb: .5, cmax: 26, kd: .5, kLate: 10, tLate: .1, useT: .97, useK: .85, mLate: .98, exOff: .5, vRec: .08 };   // kLate・tLate・mLate：計画より遅いときのブレーキの遅らせ方（mLate＝計画の減速の線より2%下をねらう余裕）
+export const DRV = { ca: 4, cb: .5, cmax: 26, ldR: 2.5, ldV: 40, kd: .5, kLate: 10, tLate: .1, useT: .97, useK: .85, mLate: .98, exOff: .5, vRec: .08, ppFF: 1, tff: .1 };   // kLate・tLate・mLate：計画より遅いときのブレーキの遅らせ方（mLate＝計画の減速の線より2%下をねらう余裕）
 // タイヤの横力が最大になる横すべり角（physics.js の MF：C=1.3、E=-0.6、B=Ca/(C·D) から、ピークは B·tanα ≒ 2.06 → tanα ≒ 2.68·μFz/Ca）
 const ALPK = 2.68;
 // 限界走行の走り方（全開のときの味付け）。std＝標準、under＝アンダー気味（速めに進入しブレーキを残さない＝前が先に限界、早めにアクセル）、
@@ -82,7 +84,7 @@ function maneuverRun(S, mn, o) {
 // ---------- 実コース ----------
 // ドライバー：ライン追従（ピュアパシュート＋アンダーステア補正）、速度は計画値に前向き制御＋P制御
 function courseRun(S, cid, o) {
-  const ST = STYLES[o.style] || STYLES.std, d = massProps(S), plan = coursePlan(cid, S, d, { ...o, latMul: ST.lat * (o.planMul || 1) }), { T, path, prof, C } = plan, N = T.N, P = createVehicle(S, { srate: 1.6, esc: o.esc ?? true });
+  const ST = STYLES[o.style] || STYLES.std, d = massProps(S), plan = coursePlan(cid, S, d, { ...o, latMul: ST.lat * (o.planMul || 1) }), { T, path, prof, C } = plan, N = T.N, P = createVehicle(S, { srate: 1.6, esc: o.esc ?? true }); P.shiftEco = C.mode === 'pace';   // ふだんの運転は燃費寄りの変速
   const wrap = i => T.open ? clamp(i, 0, N - 1) : ((i % N) + N) % N;
   const head = i => { const j = wrap(i + 1), k = wrap(i - 1); return Math.atan2(path.Y[j] - path.Y[k], path.X[j] - path.X[k]); };
   // 閉じたコース：コントロールライン（index 0）の約300m手前から計画速度で走り出し、ラインを2回通過する間を計測
@@ -96,7 +98,10 @@ function courseRun(S, cid, o) {
   let RF = null, RG = null;
   if ((o.rough ?? 'iso') !== 'off' && S.veh.rough !== 'off') {
     const key = T.id + ':' + T.N; RF = RCACHE.get(key); if (!RF) { let h = 7; for (const ch of String(T.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; RF = makeRough(T.N * ds, h, !T.open); RCACHE.set(key, RF); }
-    const raw = Float64Array.from({ length: N }, (_, i) => classGain(/^okayama/.test(T.id) ? 'track' : SURF_CLASS[T.SURF?.[i]] || 'B'));
+    // 2026-12-14：サーキット（周回する閉じたコース）は全部 'track' の等級。以前は id が okayama で始まるコースだけで、鈴鹿・モンツァは公道の等級 B
+    //  （振幅 4 倍）になっていた（F2004 で直線でも輪荷重が 50 ms で 30〜540 kg と揺れていた）。v.roughCls＝'old' で従来
+    const circ = S.veh.roughCls === 'old' ? /^okayama/.test(T.id) : !T.open;
+    const raw = Float64Array.from({ length: N }, (_, i) => classGain(circ ? 'track' : SURF_CLASS[T.SURF?.[i]] || 'B'));
     RG = Float64Array.from(raw, (_, i) => { let a = 0; for (let k = -10; k <= 10; k++) a += raw[wrap(i + k)]; return a / 21; });
   }
   const env = {
@@ -114,8 +119,21 @@ function courseRun(S, cid, o) {
   const Kus = P.Kus, m = P.m;
   if ((o.driver ?? 'mpc') === 'mpc' && S.veh.driver !== 'pp') X.mpc = createMPC(P, S, T, path, prof, wrap);   // 既定は予見制御（2026-12-10）。o.driver＝'pp'（または v.driver＝'pp'）で従来のピュアパシュートだけ
   // 軸 ax（0 前・1 後）の、横力が最大になる横すべり角 [rad]（荷重によるμ・コーナリングパワーの変化も入れる）
-  const alpk = ax => { const i = 2 * ax, fz = ((P.Fz[i] || 0) + (P.Fz[i + 1] || 0)) / 2, fn = (P.Fz0[i] + P.Fz0[i + 1]) / 2, mu = S.veh.fr * (P.muRd ?? 1) * (1 - .08 * (fz / fn - 1)),
+  const alpk = ax => { const i = 2 * ax, fz = ((P.Fz[i] || 0) + (P.Fz[i + 1] || 0)) / 2, fn = (P.Fz0[i] + P.Fz0[i + 1]) / 2, mu = S.veh.fr * (P.muRd ?? 1) * (P.muX ?? 1) * (1 - (S.veh.lsens ?? .08) * (fz / fn - 1)),
     ca = P.Ca[i] * Math.sin(2 * Math.atan(fz / (1.2 * fn))) / Math.sin(2 * Math.atan(1 / 1.2)); return clamp(Math.atan(ALPK * mu * fz / Math.max(ca, 1)), 2 * DEG, 15 * DEG); };
+  // 2026-12-15：ライン追従の曲がり＝ラインの曲率（すぐ先）＋ずれの戻し。従来のピュアパシュートは Ld 先の点へ弦で向かうため、
+  //  まっすぐからコーナーに入る手前で、注視点がコーナーの中に入ったとたんに曲がり始め、ターンインの 30〜60 m 前からコース中央へ寄っていた
+  //  （F2004 鈴鹿 デグナー・ヘアピン・シケインで、ラインは外いっぱいなのに車は 2〜3 m 内側から曲がり始めていた）。
+  //  新しい式：曲がり＝（今から DRV.tff 秒先までのラインの曲率の平均）＋ 2・(注視点の横ずれ − ラインに乗っていたときの注視点の横ずれ)／距離²。
+  //  ラインに乗っていれば曲がりはラインの曲率そのもの、ずれたときの戻しはピュアパシュートと同じ強さ。一定の半径の円ではピュアパシュートと同じ値。DRV.ppFF＝0 で従来
+  const ppKap = (x, y, psi, hi, jL, u) => {
+    const dx = path.X[jL] - x, dy = path.Y[jL] - y, cc = Math.cos(psi), sn = Math.sin(psi), xv = dx * cc + dy * sn, yv = -dx * sn + dy * cc, D = Math.hypot(xv, yv) || 1;
+    if (!DRV.ppFF || T.open || !prof.K) return 2 * Math.sin(Math.atan2(yv, xv)) / D;
+    const a = wrap(hi - 1), b = wrap(hi + 1), tx = path.X[b] - path.X[a], ty = path.Y[b] - path.Y[a], tl = Math.hypot(tx, ty) || 1;
+    const y0 = ((path.X[jL] - path.X[hi]) * -ty + (path.Y[jL] - path.Y[hi]) * tx) / tl;
+    const n = Math.max(0, Math.round(u * DRV.tff / ds)); let kf = 0; for (let o = 0; o <= n; o++) kf += prof.K[wrap(hi + o)]; kf /= n + 1;
+    return kf + 2 * (yv - y0) / (D * D);
+  };
   const driver = dt => {
     const i = X.ti = nearest(T, P.x, P.y, X.ti, 12);
     X.i = nearest(pathT, P.x, P.y, X.i, 12);
@@ -123,27 +141,44 @@ function courseRun(S, cid, o) {
     // 中心線からの横ずれ（コース外の判定用）
     X.off = (P.x - T.X[i]) * T.NX[i] + (P.y - T.Y[i]) * T.NY[i];
     // 舵：ピュアパシュート（前方 Ld）＋アンダーステア勾配の補正
-    const Ld = T.open ? clamp(LDA + LDB * u, LDM, 26) : clamp(DRV.ca + DRV.cb * u, 6, DRV.cmax), j = wrap(ii + Math.round(Ld / ds));
+    let Ld = T.open ? clamp(LDA + LDB * u, LDM, 26) : clamp(DRV.ca + DRV.cb * u, 6, DRV.cmax);
+    // 2026-12-14：コーナーの中は前方注視距離を ldR·√(半径) までにする（長いままだと曲がりの手前から内側へ切り込み、縁石の外へ出て減速していた：
+    //  F2004 モンツァのレズモ2、鈴鹿ヘアピン）。速いところ（ldV m/s＝144km/h より上）では効きを ldV／速さ に弱める（強いとパラボリカで外へふくらむ）。ldR＝0 で従来
+    if (!T.open && DRV.ldR > 0 && prof.K) { let km = 0; for (let o = 0, n = Math.round(Ld / ds); o <= n; o++) km = Math.max(km, Math.abs(prof.K[wrap(ii + o)]) * (DRV.ldV ? Math.min(1, DRV.ldV / Math.max(u, 1)) : 1)); if (km > 0) Ld = clamp(Math.min(Ld, DRV.ldR * Math.sqrt(1 / km)), 6, Ld); }
+    const j = wrap(ii + Math.round(Ld / ds));
     const dx = path.X[j] - P.x, dy = path.Y[j] - P.y, cc = Math.cos(P.psi), sn = Math.sin(P.psi), xv = dx * cc + dy * sn, yv = -dx * sn + dy * cc;
-    const kap = 2 * Math.sin(Math.atan2(yv, xv)) / Math.hypot(xv, yv);
+    const kap = ppKap(P.x, P.y, P.psi, ii, j, u);
     const delta = Math.atan(P.L * kap) + ST.ff * Kus * u * u * kap / G - DRV.kd * clamp((u - 15) / 15, 0, 1) * (P.r - u * kap) * P.L / u;   // 高速だけ：ヨーレートが狙いより大きい分を戻す（ハイゲインの車の蛇行を防ぐ）
     // 前輪の横すべり角を、横力が最大になる付近までに抑える（切りすぎると前輪が押し出され、かえって曲がらない）
     // 予見制御（B2、既定）：上の舵角からのずらし量の候補ごとに、予測の中でも同じ追従を続けて先の動きを予測し、ラインに一番近い候補を選ぶ
-    let dOut = X.mpc ? X.mpc.steer(dt, delta, ii, { Ld, kff: ST.ff * Kus / G, kd: DRV.kd }) : delta;
+    let dOut = X.mpc ? X.mpc.steer(dt, delta, ii, { Ld, kff: ST.ff * Kus / G, kd: DRV.kd, kapF: ppKap }) : delta;
     if (P.u > 8) { const b0 = (P.vv + P.a * P.r) / P.u, apk = ST.fpk * alpk(0); dOut = clamp(dOut, b0 - apk, b0 + apk); }
     // 速度：少し先の計画速度と計画加速度
-    const vm = X.vmul ?? 1, jv = wrap(ii + Math.max(3, Math.round(u * .25 / ds))), Vt = prof.V[jv] * vm, aff = prof.Acc[ii];   // vm：曲がりきれなかったコーナーでは目標速度を下げる
+    // 2026-12-17：公道（とふだんの運転）で計画が減速しているところでは、速さの誤差を 0.25 秒先ではなく、ブレーキの効き始めの遅れ（tLate 秒）だけ先の計画速度と比べる。
+    //  計画の加速度 aff を先回りで足しているのに、比べる相手も 0.25 秒先だと先回りが二重になり、車は「計画が 0.25 秒後に出す速さ」を追って、
+    //  減速 a のところで計画より a×0.25 秒ぶん遅くなっていた（0.85G で約 7 km/h。暗峠の Model 3 でコーナーの最低速度が計画より平均 4.2 km/h 低い）。
+    //  サーキットは下の「ブレーキを遅らせる」側（late、tLate 秒先と比べる）が計画より遅いときを受け持つので変えない（変えると計画より速いときの取り戻しが弱まり、
+    //  曲がりながらのブレーキで計画の減速が出せない車がコーナーへ速く入りすぎた：FE・Model 3 AWD が岡山で 0.7〜0.9 秒遅く）。veh.drvRef＝'off' で従来
+    // 2026-12-17 夕：公道では、計画の速さ・加速度を道の点の間でなめらかにつないで読む（車が今いる点の間の位置まで含める）。
+    //  点ごとに読むと、車が次の点へ進むたびに目標が階段状に変わり、ブレーキペダルが 1 秒に 8 回ほど細かく揺れていた（上の drvRef で 0.1 秒先と比べるようにしてから少し強まった）。
+    //  2026-12-17 午後：サーキットにも入れた（ユーザーの指示）。ラップは 0.04〜0.27 秒遅くなった（計画の速さに近いままコーナーへ入るようになり、Model 3 AWD は岡山の1か所で
+    //  曲がりきれず減速）。合わせた GT3・F2004 は spec.js でグリップを合わせ直した。veh.drvInterp＝'off' で従来、'road' で公道だけ（12-17 昼の状態）
+    const fI = (S.veh.drvInterp !== 'off' && (S.veh.drvInterp !== 'road' || T.open)) ? (() => { const k = wrap(ii + 1), tx = path.X[k] - path.X[ii], ty = path.Y[k] - path.Y[ii], l2 = tx * tx + ty * ty; return l2 > 0 ? clamp(((P.x - path.X[ii]) * tx + (P.y - path.Y[ii]) * ty) / l2, -.5, .5) : 0; })() : null;
+    const pAt = (A, o) => { if (fI == null) return A[wrap(ii + Math.round(o))]; const q = ii + fI + o, k = Math.floor(q), f = q - k; return A[wrap(k)] * (1 - f) + A[wrap(k + 1)] * f; };
+    const vm = X.vmul ?? 1, aff = fI == null ? prof.Acc[ii] : pAt(prof.Acc, 0);
+    const Vb = pAt(prof.V, fI == null ? Math.max(1, Math.round(u * DRV.tLate / ds)) : Math.max(1, u * DRV.tLate / ds)) * vm * DRV.mLate;
+    const tRef = aff < 0 && (T.open || C.pace) && S.veh.drvRef !== 'off' ? DRV.tLate : .25, jo = Math.max(tRef < .2 ? 1 : 3, fI == null ? Math.round(u * tRef / ds) : u * tRef / ds), Vt = pAt(prof.V, jo) * vm;   // vm：曲がりきれなかったコーナーでは目標速度を下げる
     // 計画より遅いまま減速区間に入ったときは、計画の減速の線（＝自分の速度でのブレーキの開始点）に当たるまでブレーキを遅らせる（2026-12-10）。
     // 以前は計画のブレーキ点で計画の減速度で減速していたため、遅れが取り戻せずに毎コーナー積み上がっていた
     //  目標速度は、ブレーキの効き始めの遅れの分（tLate 秒）だけ先の計画速度の mLate 倍
-    const Vb = prof.V[wrap(ii + Math.max(1, Math.round(u * DRV.tLate / ds)))] * vm * DRV.mLate, late = aff < 0 && Vb > P.u && !C.pace && !T.open && S.veh.drvLate !== 'off';   // サーキットだけ（狭い公道ではブレーキを遅らせない）
+    const late = aff < 0 && Vb > P.u && !C.pace && !T.open && S.veh.drvLate !== 'off';   // サーキットだけ（狭い公道ではブレーキを遅らせない）
     const acmd = C.pace ? Math.min(aff + 2.2 * (Vt - P.u), C.pace.acc * 1.3) : late ? aff + DRV.kLate * (Vb - P.u) : aff + 2.2 * (Vt - P.u);   // ふだんの運転は計画の加速度を大きく超えない（発進でいきなり全開にしない）
-    const Fa = .6 * S.veh.CdA * P.u * P.u, F = m * acmd + Fa + m * G * P.sinG + .011 * m * G;
+    const Fa = P.Faero != null ? P.Faero + P.Froll : roadLoad(S.veh, P.u, m, P.qh), F = m * acmd + Fa + m * G * P.sinG;   // 2026-12-14 案1：走行抵抗は物理が直前に計算した値（前は 0.6·CdA·u²＋0.011·m·G の固定式）
     let thr = 0, brk = 0;
     if (F >= 0) thr = clamp(F / Math.max(driveForceMax(S, P.u), 1), 0, 1);
     else { const lift = S.veh.rgG * m * G; if (-F < lift) thr = .021; else { let L = lift; for (let k = 0; k < 2; k++) L = liftForce(S, P.u, Math.max(0, -F - L), m); brk = clamp((-F - L) / (m * G), 0, brkCap(S, P.u, m) / (m * G)); } }   // ブレーキ中に実際に残るアクセルオフ回生だけを差し引く
     if (T.open && P.u < 1 && !X.done) {   // 発進：全開・お手本は強めに踏む。ふだんの運転は計画の加速度ぶんだけ（急発進しない）
-      const kick = C.pace ? (m * C.pace.acc + m * G * Math.max(P.sinG, 0) + .011 * m * G) / Math.max(driveForceMax(S, P.u), 1) : .6;
+      const kick = C.pace ? (m * C.pace.acc + m * G * Math.max(P.sinG, 0) + (S.veh.crr ?? .010) * m * G) / Math.max(driveForceMax(S, P.u), 1) : .6;
       thr = Math.max(thr, Math.min(.6, kick)); brk = 0; }
     // 運転の安定化（ドライバー＋横滑り防止の簡易版）：横すべり角が大きいときはアクセルを戻し、カウンターを当てる
     const beta = P.u > 3 ? Math.atan2(P.vv, P.u) : 0, ab = Math.abs(beta) / DEG;
@@ -156,22 +191,35 @@ function courseRun(S, cid, o) {
     // 駆動輪の摩擦円：横力に使っている分を除いた残りの縦力までに駆動を抑える（なめらかなトラクション制御）。
     // 以前は使用率 97% 超で 0.7 倍にする入り切りで、ハイパワーの後輪駆動（Formula E など）が直線でも「滑る→戻す」を繰り返して蛇行していた
     if (thr > 0 && !P.ice) {
-      let avail = 0; for (const ax of [0, 1]) { if (!P.drv[ax]) continue; const Fz = (P.Fz[2 * ax] || 0) + (P.Fz[2 * ax + 1] || 0), Fy = Math.abs(P.Fy?.[ax] || 0), cap = ST.tc * S.veh.fr * (P.muRd ?? 1) * Fz; avail += Math.sqrt(Math.max(0, cap * cap - Fy * Fy)); }
+      let avail = 0; for (const ax of [0, 1]) { if (!P.drv[ax]) continue; const Fz = (P.Fz[2 * ax] || 0) + (P.Fz[2 * ax + 1] || 0), Fy = Math.abs(P.Fy?.[ax] || 0), cap = ST.tc * S.veh.fr * (P.muRd ?? 1) * (P.muX ?? 1) * Fz; avail += Math.sqrt(Math.max(0, cap * cap - Fy * Fy)); }
       const cap = clamp(avail / Math.max(driveForceMax(S, P.u), 1), .15, 1); X.tcap = X.tcap == null ? cap : X.tcap + (cap - X.tcap) * .02; thr = Math.min(thr, X.tcap);
     }
     const useD = Math.max(...P.use.filter((_, k) => P.drv[k < 2 ? 0 : 1])) || 0;
     if (useD > DRV.useT && thr > .3) thr = Math.max(.3, thr * DRV.useK);
     // 摩擦円：横Gが出ている間は、ブレーキの強さを残りのグリップ以内に抑える。横滑りが大きいときはブレーキも緩める
-    const fzG = P.Fz ? (P.Fz[0] + P.Fz[1] + P.Fz[2] + P.Fz[3]) / (m * G) : 1, cap = .95 * S.veh.fr * (P.muRd ?? 1) * Math.max(1, fzG || 1);   // ダウンフォースで増えた分のグリップも使える
-    const ayg = Math.abs(P.ay) / G; let room = Math.min(brkCap(S, P.u, m) / (m * G), ST.trail * Math.sqrt(Math.max(.02, cap * cap - ayg * ayg)));
+    const fzG = P.Fz ? (P.Fz[0] + P.Fz[1] + P.Fz[2] + P.Fz[3]) / (m * G) : 1, cap = .95 * S.veh.fr * (P.muRd ?? 1) * (P.muX ?? 1) * Math.max(1, fzG || 1);   // ダウンフォースで増えた分のグリップも使える
+    const ayg = Math.abs(P.ay) / G, capT = cap * (S.veh.capT ?? DRV.capT ?? 1), gg = prof.gg, mf = (P.muRd ?? 1) * (P.muX ?? 1);
+    // 2026-12-14 案2：ブレーキしながら曲がるときに残せるブレーキは、計画と同じ限界線図（g-g-v）の「この横Gでの最大減速度」から、走行抵抗の分を引いた量。
+    //  倍率 DRV.ggB（既定 .95＝計画の後ろ向き計算の BRK_EFF と同じ。合わせ込みではない）。路面（muRd）とタイヤ温度（muX）の倍率を掛ける。線図がないとき（ふだんの運転・plan≠ggv）と veh.brkRoom＝'old' は前の摩擦円（0.95·fr、veh.capT 倍）
+    const roomG = gg && S.veh.brkRoom !== 'old' ? Math.max(.141, (mf * (DRV.ggB ?? .95) * gg.bxMax(P.u, Math.abs(P.ay) / mf) - (P.Faero != null ? P.Faero + P.Froll : roadLoad(S.veh, P.u, m, P.qh)) / m) / G) : Math.sqrt(Math.max(.02, capT * capT - ayg * ayg));
+    let room = Math.min(brkCap(S, P.u, m) / (m * G), ST.trail * roomG);   // 2026-12-14：capT＝ブレーキしながら曲がるときに使う摩擦円の大きさの倍率（車ごとに veh.capT、既定 1＝従来どおり）。F2004 は .8（鈴鹿ヘアピンでブレーキが残りすぎて限界を超え、外へふくらんでいた）
     // 曲がりきれない（前輪が限界で、ヨーレートが狙いに届かない）ときは、横に使っていても速度を落とすのを優先する
     if (P.u > 8 && Math.abs(kap) > 1e-3 && Math.abs(P.r) < .8 * Math.abs(u * kap) && Math.max(P.use[0], P.use[1]) > .95 ) X.us = Math.min(.4, (X.us || 0) + dt); else X.us = Math.max(0, (X.us || 0) - 3 * dt);
     const eP = Math.abs((P.x - path.X[ii]) * T.NX[i] + (P.y - path.Y[ii]) * T.NY[i]);
     X.vmul = X.us > .15 && eP > 1 ? Math.max(.82, vm - .4 * dt) : Math.min(1, vm + DRV.vRec * dt);
     if (X.us > .15) { thr = Math.min(thr, .05); if (P.u > prof.V[ii] * X.vmul) { brk = Math.max(brk, .35); room = Math.max(room, .45); } }   // アクセルを抜き、計画より速ければブレーキも
     // 道からはみ出しかけたら（車の中心が道の端から exOff m 以上外）アクセルを抜いて減速し、目標速度も下げる（2026-12-10、狭い公道で戻れなくなるのを防ぐ）
-    const exo = Math.abs(X.off) - T.HWa[i];
+    const exo = Math.abs(X.off) - T.HWa[i] - (TRACKDATA.line === 'car' && T.kerb || 0);   // 2026-12-12：縁石を使える幅（コースの kerb）までは道のうち
     if (exo > DRV.exOff && P.u > 5) { thr = Math.min(thr, .05); X.vmul = Math.max(.6, X.vmul - .8 * dt); }
+    // 2026-12-17：ブレーキの効き（ABS が捨てずに残したブレーキの割合）が落ちたら、その分だけ踏み増す。曲がりながらのブレーキでは内輪が浮き気味になり
+    //  ABS が内輪の分を捨てるため、指令（ペダル＝減速の G）どおりに減速しない（サクラ・軽の岡山 2150 m 付近で指令の 7〜8 割）。限界線図の room は
+    //  「実際の減速」の上限なので、ペダルの上限も同じ倍率で上げる。実際の減速が room を超えることはない。veh.brkFb＝'off' で従来
+    if (S.veh.brkFb !== 'off') {
+      const e0 = X.bE ?? 1;
+      if (P.u > 5 && P.bEff != null) X.bE = e0 + (clamp(P.bEff, .5, 1) - e0) * Math.min(1, dt / .15);
+      else X.bE = Math.min(1, e0 + 2 * dt);
+      if (brk > 0) { brk = Math.min(brk / X.bE, brkCap(S, P.u, m) / (m * G)); room /= X.bE; }
+    }
     brk = Math.min(brk, room); if (ovr > .2) brk *= clamp(1 - (ovr - .2) / .6, .2, 1);
     return { thr, brk, delta: dOut };
   };
@@ -182,7 +230,7 @@ function courseRun(S, cid, o) {
 // ドライバー：少し先の目標車速と目標加速度の前向き制御＋P制御。補機の電力 aux[kW] は電池の消費に足す
 function cycleRun(S, cid, o) {
   const C = CYCLES.find(c => c.id === cid), V = C.v, tEnd = V.length - 1, P = createVehicle(S, { esc: false }), m = P.m, aux = Math.max(+o.aux || 0, 0) * 1000;
-  place(P, 0, 0, 0, 0);
+  place(P, 0, 0, 0, 0); P.shiftEco = true; P.cyc = true;   // 走行サイクルは燃費寄りの変速（2026-12-11）。P.cyc：走行サイクル中（v.wotThr を使う）
   const vAt = t => { const k = clamp(Math.floor(t), 0, tEnd), f = clamp(t - k, 0, 1); return (V[k] * (1 - f) + V[Math.min(k + 1, tEnd)] * f) / 3.6; };
   const X = { C, tEnd, kwh: +o.kwh > 0 ? +o.kwh : batteryKwh(S), err: 0, errT: 0, aux, Eaux: 0, ph: [], phI: 0, E0: 0, d0: 0, Er0: 0 };
   const driver = dt => {
@@ -193,7 +241,7 @@ function cycleRun(S, cid, o) {
     const ph = C.phases[X.phI]; if (ph && t >= ph[1]) { X.ph.push({ n: ph[0], E: P.Ebat + X.Eaux - X.E0, Er: P.Ereg - X.Er0, d: P.dist - X.d0 }); X.E0 = P.Ebat + X.Eaux; X.Er0 = P.Ereg; X.d0 = P.dist; X.phI++; }
     const delta = pursuitTo(P, P.x + Math.max(6, P.u), 0, Math.max(6, P.u));
     if (vt < .05 && P.u < .3) return { thr: 0, brk: .3, delta };
-    const acmd = at + 2.0 * (vt - P.u), F = m * acmd + .6 * S.veh.CdA * P.u * P.u + ((S.veh.crr ?? .010) + (S.veh.crrV || 0) * P.u) * m * G;
+    const acmd = at + 2.0 * (vt - P.u), F = m * acmd + (P.Faero != null ? P.Faero + P.Froll : roadLoad(S.veh, P.u, m, P.qh));   // 2026-12-14 案1：物理と同じ走行抵抗
     let thr = 0, brk = 0;
     if (F >= 0) thr = clamp(F / Math.max(driveForceMax(S, P.u), 1), 0, 1);
     // 減速：まずアクセルオフの回生（エンジン車はエンジンブレーキ）を必要な分だけ、足りない分をブレーキで
@@ -229,7 +277,7 @@ function logStep(R) {
     res.Pmax = Math.max(res.Pmax, P.Pel / 1000); res.Pregen = Math.min(res.Pregen, P.Pel / 1000);
   }
   const s = R.kind === 'course' ? R.sAlong() : P.dist;
-  R.log.push({ t: R.t, s, v: P.u * 3.6, thr: P.o.thr, brk: P.o.brk, ay: P.ay / G, ax: P.ax / G, beta, roll: P.phi / DEG, pitch: P.th / DEG, delta: P.delta / DEG, Pel: P.Pel / 1000, gear: P.gear, use: Math.max(...P.use), x: P.x, y: P.y, psi: P.psi, z: R.kind === 'course' ? R.zNow() : 0, FxF: (P.TdAx?.[0] || 0) / P.R, FxR: (P.TdAx?.[1] || 0) / P.R, sinG: P.sinG || 0, off: R.kind === 'course' ? X.off : 0, ti: R.kind === 'course' ? X.ti : 0, abs: P.absNow, tcs: P.tcsNow, esc: P.escNow, Fz: P.Fz.map(f => f / G), jn, meas , ...(P.therm ? { Tj: Math.max(P.therm.Tj[0], P.therm.Tj[1]), Tw: Math.max(P.therm.Tw[0], P.therm.Tw[1]), Tc: P.therm.Tc, Tb: P.therm.Tb, der: Math.min(P.therm.der[0], P.therm.der[1]) * P.therm.derB } : {}) });
+  R.log.push({ t: R.t, s, v: P.u * 3.6, thr: P.o.thr, brk: P.o.brk, ay: P.ay / G, ax: P.ax / G, beta, roll: P.phi / DEG, pitch: P.th / DEG, delta: P.delta / DEG, Pel: P.Pel / 1000, gear: P.gear, use: Math.max(...P.use), x: P.x, y: P.y, psi: P.psi, z: R.kind === 'course' ? R.zNow() : 0, FxF: (P.TdAx?.[0] || 0) / P.R, FxR: (P.TdAx?.[1] || 0) / P.R, sinG: P.sinG || 0, off: R.kind === 'course' ? X.off : 0, ti: R.kind === 'course' ? X.ti : 0, abs: P.absNow, tcs: P.tcsNow, esc: P.escNow, Fz: P.Fz.map(f => f / G), jn, meas , ...(P.therm ? { Tj: Math.max(P.therm.Tj[0], P.therm.Tj[1]), Tw: Math.max(P.therm.Tw[0], P.therm.Tw[1]), Tc: P.therm.Tc, Tb: P.therm.Tb, der: Math.min(P.therm.der[0], P.therm.der[1]) * P.therm.derB } : {}), ...(P.ext?.it ? { rpm: P.rpm, rpmW: P.rpmW, Tq: P.Tcrank, lock: P.tmLock, ic: iceLogFields(P.ext.it) } : {}) });
 }
 // コースのスタートからの距離（m）。閉じたコースはコントロールラインからの距離
 function installCourse(R) {
@@ -259,7 +307,7 @@ function courseTiming(R) {
   } else {
     const crossed = X.lastI > N * .8 && i < N * .2;
     // 周回数 spec.laps（既定 1。2026-12-10 C3：続けて走ったときの熱と出力制限を見るため）
-    if (crossed) { if (X.lapStart == null) { X.lapStart = X.lapMark = R.t; X.timing = true; X.E0 = P.Ebat; X.Er0 = P.Ereg; X.lapT = []; } else { X.lapT.push(R.t - X.lapMark); X.lapMark = R.t; if (X.lapT.length >= (R.nLaps || 1)) { X.lapEnd = R.t; X.done = true; X.timing = false; R.finished = true; } } }
+    if (crossed) { if (X.lapStart == null) { X.lapStart = X.lapMark = R.t; X.timing = true; X.E0 = P.Ebat; X.Er0 = P.Ereg; X.lapT = []; if (P.ext) P.ext.E = null; if (P.ext?.it) iceThermMark(P); } else { X.lapT.push(R.t - X.lapMark); X.lapMark = R.t; if (X.lapT.length >= (R.nLaps || 1)) { X.lapEnd = R.t; X.done = true; X.timing = false; R.finished = true; } } }
   }
   X.lastI = i;
   // 失敗の判定：コース外へ大きく外れた、またはスピンした
@@ -298,8 +346,11 @@ export function summarize(R) {
     Object.assign(res, { cycle: X.C.id, dist: km, tcyc: R.t, Ekwh: E, Eregkwh: P.Ereg / 3.6e6, whkm: km > .01 ? E * 1000 / km : NaN, kwh, ice: !!P.ice,
       range: !P.ice && E > 0 ? kwh / E * km : NaN, errMax: X.err, errT: X.errT, errRms: Math.sqrt((X.e2 || 0) / Math.max(R.t, 1)), phases: X.ph.map(q => ({ ...q, whkm: q.d > 1 ? q.E / 3.6e3 / (q.d / 1000) : NaN })),
       kmL: P.ice && E > 0 ? km / (E * 3.6e6 / (S.ice?.eta || .9) / ICE_EFF / (FUEL_MJ * 1e6) + IDLE_LH * (X.tStop || 0) / 3600) : NaN });
+    // 燃費（2026-12-11、ext.js の Willans の線）。従来の式は kmLold に残す
+    if (P.ice && P.ext?.fu?.on) { res.kmLold = res.kmL; res.kmL = P.ext.fu.L > 0 ? km / P.ext.fu.L : NaN; res.fuelL = P.ext.fu.L; }
   }
-  if (P.therm) res.therm = { ...P.therm.max, minDer: P.therm.minDer };   // 熱（C3）：各温度の最高と、出力制限の最小倍率
+  if (P.therm) res.therm = { ...P.therm.max, minDer: P.therm.minDer };
+  const ex = extSummary(P); if (ex) res.ext = ex;   // 追加モデルの状態（タイヤ・ブレーキ・電池・燃料・天気）   // 熱（C3）：各温度の最高と、出力制限の最小倍率
   res.stops = R.rec?.stops || []; res.t100 = R.rec?.t100 || 0;
   return { R, res };
 }

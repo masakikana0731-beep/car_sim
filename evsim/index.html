@@ -181,6 +181,7 @@ summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
 .vgo{display:none}body.sim .vgo{display:inline-flex;align-items:center}
 </style>
 <link rel="stylesheet" href="css/mobile.css">
+<link rel="stylesheet" href="css/modes.css">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -231,6 +232,7 @@ summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
    <div class="seg" id="sKind" style="margin-bottom:10px;width:max-content"><button data-k="course" class="on">実コース</button><button data-k="man">試験（平坦路）</button><button data-k="cyc">シャシダイナモ</button></div>
    <div class="fg" id="sCourseF">
     <label class="full">コース・走り方<select id="sCourse"></select></label>
+    <div class="full row" style="margin-top:0;align-items:center"><label class="btn" title="evsim-course/1 の JSON（PC で tools/fetch_course.mjs が作るもの。courses/FORMAT.md）。読み込んだコースはこのブラウザに残ります">コースを読み込む<input type="file" id="cFile" accept=".json,application/json" multiple hidden></label><button class="btn" id="cClr" hidden>読み込んだコースを消す</button><span id="cInfo" style="color:var(--mute);font-size:12px"></span></div>
     <label title="限界・お手本の走りの味付け。アンダー気味＝ブレーキを残さず前が先に限界、オーバー気味＝ブレーキを残して向きを変え、横すべりを許して踏む">限界での走り方<select id="sStyle"><option value="std">標準</option><option value="under">アンダー気味</option><option value="over">オーバー気味</option></select></label>
     <label class="chk" style="align-self:end;height:36px"><input type="checkbox" id="sEsc" checked>ESC（横滑り防止）</label>
     <label title="路面のグリップの倍率（推定）。乾燥＝アスファルト・コンクリート1.0、石畳0.85。濡れ＝アスファルト0.75・コンクリート0.7・石畳0.55">路面<select id="sRoad"><option value="dry">乾燥</option><option value="wet">濡れ</option></select></label>
@@ -295,10 +297,11 @@ import {CATS,LIB,DEF_VEH,PRESETS,mk as mkS,defaults,normalize,driveAxles} from '
 import {carIcon,partIcon} from './js/icons.js';
 import {massProps} from './js/mass.js';
 import {inverterEval,damageBySeg,motorEnvelope,INV_COND,INV_DT} from './js/inverter.js';
+import {transSelHtml,bindTrans,iceRender} from './js/iceui.js';   // エンジン車の解析・変速機の選択（2026-12-12）
 import {SLOTS,options,findOpt,applyPart,loadUser,saveUser,mcFitted} from './js/parts.js';
 import {loadCars,saveCars,addCar,delCar,findCar,exportBundle,importBundle} from './js/garage.js';
 import {ack,dcMax,smo} from './js/physics.js';
-import {COURSES} from './js/track.js';
+import {COURSES,registerCourse,extCourses} from './js/track.js';
 import {parsePhoneLog,phoneToCourse,compareWithSim} from './js/phonelog.js';
 import {createRun,tick,runToEnd,summarize,MANEUVERS,STYLES} from './js/run.js';
 import {CYCLES,batteryKwh} from './js/cycles.js';
@@ -696,12 +699,13 @@ let imp={obj:null,unit:1000,rx:0,ry:0,rz:0,op:.35,ox:0,oy:0,oz:0};
 function ptHtml(){const v=S.veh,ice=S.ice||{},drv=driveAxles(S);
  return `<h3>パワートレイン形式・駆動輪</h3><div class="fg"><label>形式<select id="vPt"><option value="ev" ${v.pt!=='ice'?'selected':''}>EV（モーター）</option><option value="ice" ${v.pt==='ice'?'selected':''}>エンジン車（変速機つき）</option></select></label>
  <label>駆動輪<select id="vDrv">${[['auto','駆動ユニットの配置で決める'],['F','前輪'],['R','後輪'],['AWD','4輪']].map(([k,n])=>`<option value="${k}" ${v.drv===k?'selected':''}>${n}</option>`).join('')}</select></label>
- ${v.pt==='ice'?[['final','最終減速比',''],['redline','レブリミット','rpm'],['scale','トルクの倍率（カーブの形はそのまま）','倍'],['eta','駆動系の効率','-']].map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" data-ice="${k}" value="${ice[k]??1}" step="any"><i>${u}</i></div></label>`).join('')+`<label class="full">ギア比（カンマ区切り）<input id="vGears" class="inp" value="${(ice.gears||[]).join(', ')}"></label>`:''}
+ ${v.pt==='ice'?[['final','最終減速比',''],['redline','レブリミット','rpm'],['scale','トルクの倍率（カーブの形はそのまま）','倍'],['eta','駆動系の効率','-']].map(([k,l,u])=>`<label>${l}<div class="u"><input type="number" data-ice="${k}" value="${ice[k]??1}" step="any"><i>${u}</i></div></label>`).join('')+`<label class="full">ギア比（カンマ区切り）<input id="vGears" class="inp" value="${(ice.gears||[]).join(', ')}"></label>`+transSelHtml(S):''}
  </div><p class="msg">いまの駆動：${drv[0]&&drv[1]?'4輪':drv[0]?'前輪':drv[1]?'後輪':'駆動なし（駆動ユニットがありません）'}${v.pt==='ice'?'。エンジン車ではEVの出力・トルクの欄は使いません':''}</p>`}
 function bindPt(){$('#vPt').onchange=e=>{snapshot();S.veh.pt=e.target.value;normalize(S);if(S.veh.pt==='ice'&&S.veh.drv==='auto')S.veh.drv='R';refresh();renderVeh()};
  $('#vDrv').onchange=e=>{snapshot();S.veh.drv=e.target.value;refresh();renderVeh()};
  $$('#p-veh [data-ice]').forEach(el=>el.onchange=()=>{const n=parseFloat(el.value);if(!Number.isFinite(n))return;snapshot();S.ice[el.dataset.ice]=n;refresh()});
- const g=$('#vGears');if(g)g.onchange=e=>{const a=e.target.value.split(/[,\s]+/).map(Number).filter(x=>x>0);if(!a.length)return;snapshot();S.ice.gears=a;refresh()}}
+ const g=$('#vGears');if(g)g.onchange=e=>{const a=e.target.value.split(/[,\s]+/).map(Number).filter(x=>x>0);if(!a.length)return;snapshot();S.ice.gears=a;refresh()};
+ bindTrans(S,snapshot,()=>{refresh();renderVeh()})}
 function renderVeh(){const v=S.veh;
  $('#p-veh').innerHTML=`<h3 style="margin-top:0">車両3Dモデルの取り込み</h3>
  <p class="msg" style="margin-top:0">手元の車両データ（.glb / .stl / .obj）を読み込むと、ボディの代わりに参照形状として表示します。データはこのブラウザ内だけで処理され、保存はされません。</p>
@@ -860,7 +864,15 @@ const roV=new ResizeObserver(resize);roV.observe(vp);
 let phLog=null,phPts=null;// スマホの記録（D3）
 let run=null,ghost=null,simT=0,simLast=0,hist2=[],rec2=null,simMul=1,simKind='course',lastRes=null,lastCmp=null;
 const qa=new THREE.Quaternion(),qb=new THREE.Quaternion(),X1=new V3(1,0,0),Z1=new V3(0,0,1);
-$('#sCourse').innerHTML=COURSES.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+// 外から読んだコース（2026-12-11）：localStorage の evsim.courses に JSON の配列で残す
+const CKEY='evsim.courses';try{for(const d of JSON.parse(localStorage.getItem(CKEY)||'[]'))registerCourse(d)}catch(e){console.warn('保存したコースを読めません',e)}
+function fillCourses(sel){const v=sel||$('#sCourse').value;$('#sCourse').innerHTML=COURSES.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');if(v&&COURSES.some(c=>c.id===v))$('#sCourse').value=v;const n=extCourses().length;$('#cClr').hidden=!n;$('#cInfo').textContent=n?`読み込んだコース ${n} 本`:''}
+fillCourses();
+$('#cFile').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';let first=null,err=[];let keep=[];try{keep=JSON.parse(localStorage.getItem(CKEY)||'[]')}catch{}
+ for(const f of fs){try{const d=JSON.parse(await f.text()),ids=registerCourse(d);first??=ids[0];keep=keep.filter(k=>k.id!==d.id);keep.push(d)}catch(x){err.push(f.name+'：'+x.message)}}
+ try{localStorage.setItem(CKEY,JSON.stringify(keep))}catch{err.push('このブラウザに保存できませんでした（容量）。再読み込みすると消えます')}
+ fillCourses(first);$('#sCourse').dispatchEvent(new Event('change'));if(err.length)alert(err.join('\n'))});
+$('#cClr').addEventListener('click',()=>{if(!confirm('読み込んだコースを消しますか（ページを読み直します）'))return;localStorage.removeItem(CKEY);location.reload()});
 $('#sCyc').innerHTML=CYCLES.map(c=>`<option value="${c.id}">${esc(c.name+(c.note?'：'+c.note:c.id.startsWith('cs')?'（10分）':''))}</option>`).join('');
 $('#sMan').innerHTML=MANEUVERS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
 function setKind(k){simKind=k;$$('#sKind button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));$('#sCourseF').hidden=k!=='course';$('#sManF').hidden=k!=='man';$('#sCycF').hidden=k!=='cyc';$('#sMeasAll').hidden=k==='man';$('#sMeasAll').textContent=k==='cyc'?'全モードを測る':'全コースを測る';$('#logH').textContent=k==='cyc'?'ロガー（横軸：時間。黄色の点線＝目標の車速）':k==='man'?'ロガー（横軸：走行距離）':'ロガー（横軸：コース上の距離）';if(k==='cyc')$('#sKwh').placeholder='自動 '+fx(batteryKwh(S),1)}
@@ -1147,7 +1159,7 @@ const invRunSel=()=>measOut&&measOut.length>1?`<label style="display:flex;align-
 let invCond=(()=>{try{return {...INV_COND,...JSON.parse(localStorage.getItem('evsim.inv.v1')||'{}')}}catch(e){return {...INV_COND}}})();
 const invPause=()=>new Promise(r=>setTimeout(r,0));
 async function invStart(Ra,Rb,cmpRow,many){const el=$('#invRes');if(!el||!Ra)return;const tok=++invTok,Sa=Ra.S,Sb=Rb?.S;
- if(Sa?.ice&&(!Rb||Sb?.ice)){invLast=null;el.innerHTML=`<p class="msg">この車${Rb?'も比較車も':'は'}エンジン車なので、インバーターの解析はありません（EV を比較車にすると、その結果を表示します）。</p>`;return}
+ if(Sa?.ice&&(!Rb||Sb?.ice)){invLast=null;try{iceRender(el,Ra,Rb)}catch(e){console.error(e);el.innerHTML=`<p class="msg">この車${Rb?'も比較車も':'は'}エンジン車なので、インバーターの解析はありません。エンジンの負担の表示でエラー：${esc(String(e))}</p>`}return}   // エンジン車：エンジン・駆動系の負担（js/iceui.js）
  el.innerHTML='<p class="msg">インバーターの損失・温度・寿命を計算中…</p>';
  try{const a=await inverterEval(Ra.log,Sa,invPause,invCond,{full:true});if(tok!==invTok)return;const b=Rb?await inverterEval(Rb.log,Sb,invPause,invCond,{full:true}):null;if(tok!==invTok)return;
   const pk=x=>x?{Eloss:x.dev.SiC.loss_Wh,TjMax:x.dev.SiC.tjPeak,D:x.dev.SiC.D,Tw:x.dev.SiC.twMax,igbt:{Eloss:x.dev.IGBT.loss_Wh,TjMax:x.dev.IGBT.tjPeak,D:x.dev.IGBT.D,Tw:x.dev.IGBT.twMax},dist:x.dist}:null;
@@ -1339,7 +1351,10 @@ function loop(now){requestAnimationFrame(loop);if(movie.busy)return;look.tick(no
 
 updCls();buildVehicle();rebuildComps();theme();setView('persp');refresh();updUndo();requestAnimationFrame(loop);
 addEventListener('error',e=>toast('エラー: '+e.message));
+// 画面の形（js/modes.js）でグラフが隠れていた枠から出てきたとき描き直す
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{drawChart();drawLog()});ro.observe($('#chart'));ro.observe($('#clog'))}
 </script>
+<script type="module" src="js/modes.js"></script>
 <script type="module" src="js/mobile.js"></script>
 </body>
 </html>

@@ -1,0 +1,163 @@
+/* 画面の形（案A・B・C）。js/modes.js が html に .ui と data-ui を付けたときだけ効く。
+   元の画面（data-ui=classic）では何もしない。計算のコードには触れない。 */
+#uiBar,#uiPick,#uiMenu,#uiSub,#uiPeek,#uiTools{display:none}
+html.ui{--uiBarH:60px;--hdrH:56px}
+html.ui #uiBar{display:flex;gap:8px;padding:6px 14px;height:var(--uiBarH);border-bottom:1px solid var(--line);background:var(--panel);align-items:stretch}
+html.ui #uiBar button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font:700 16px/1.15 "Noto Sans JP",Inter,sans-serif;padding:0 8px;color:var(--ink)}
+html.ui #uiBar button svg{width:22px;height:22px;flex:none}
+html.ui #uiBar button:hover{border-color:var(--ink)}
+html.ui #uiBar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+html.ui #uiBar button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.ui body.sim #uiBar button:not(.on){opacity:.55}
+/* 上のバー：道具は3Dの下へ、保存・レポートは「⋯」へ */
+html.ui header.top>.sep{display:none}
+html.ui header.top{height:var(--hdrH)}
+html.ui #uiMenuBtn{font-size:18px;width:44px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+html.ui #uiMenu{position:fixed;z-index:55;right:10px;top:calc(var(--hdrH) - 4px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:8px;width:min(300px,calc(100vw - 20px));gap:6px;flex-direction:column}
+html.ui #uiMenu.on{display:flex}
+html.ui #uiMenu .btn{width:100%;justify-content:flex-start;text-align:left;height:44px}
+html.ui #uiMenu small{color:var(--mute);font-size:12px;padding:0 4px}
+html.ui main.app{height:calc(100% - var(--hdrH) - var(--uiBarH));grid-template-columns:minmax(0,1fr) 400px}
+html.ui aside.left{display:none!important}
+html.ui[data-view=none] section.view{display:none}
+html.ui[data-view=none] main.app{grid-template-columns:minmax(0,1fr)}
+html.ui[data-view=none] aside.right{border-left:0}
+html.ui[data-view=none] aside.right>*{max-width:1100px;margin-left:auto;margin-right:auto;width:100%}
+/* 右の枠：1つのモードの中身だけを縦に並べる */
+html.ui aside.right{display:block;overflow:auto}
+html.ui #tabs{display:none!important}
+html.ui .pane{display:none!important;flex:none;overflow:visible}
+html.ui .pane.uiShow{display:block!important}
+html.ui #uiSub{display:flex;gap:2px;position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;padding:0 6px}
+html.ui #uiSub[hidden]{display:none}
+html.ui #uiSub button{flex:1 0 auto;border:0;background:none;border-bottom:3px solid transparent;padding:0 12px;height:46px;cursor:pointer;white-space:nowrap;font-size:14px;color:var(--mute)}
+html.ui #uiSub button.on{border-bottom-color:var(--ink);color:var(--ink);font-weight:700}
+html.ui #uiPeek{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 10px}
+html.ui #uiPeek[hidden]{display:none}
+html.ui #uiPeek b{font-size:15px}
+html.ui .uiPane h3:first-child{margin-top:2px}
+/* 部品の一覧（もとは左の列） */
+html.ui #p-place{padding-bottom:0}
+html.ui #p-place .lib{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+html.ui #p-place+#p-prop{border-top:1px solid var(--line)}
+/* 3Dの上の道具（つくるモードだけ） */
+html.ui[data-view=edit] #uiTools,html.ui[data-view=lite] #uiTools{display:flex}
+html.ui #uiTools{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:thin;padding:5px 6px;border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--line)}
+html.ui #uiTools>*{flex:none}
+html.ui[data-view=lite] #uiTools>:not(#views):not(#bUndo):not(#bRedo){display:none}
+html.ui .hud{bottom:62px}
+html.ui:not([data-view=edit]) .hud{display:none}
+html.ui:not([data-view=edit]):not([data-view=lite]) .cgbox{display:none}
+html.ui:not([data-view=edit]):not([data-view=lite]) #bLbl{display:none}
+html.ui[data-view=edit] #bSnd,html.ui[data-view=edit] #bVol,html.ui[data-view=lite] #bSnd,html.ui[data-view=lite] #bVol,html.ui[data-view=lite] #bodyM{display:none}
+html.ui body.sim #uiTools{display:none}
+html.ui body.sim .cgbox{display:none}
+/* インバーター解析：別ウィンドウをやめて、枠の中に出す */
+html.ui #p-inv #invModal{position:static;inset:auto;background:none;padding:0;display:none;z-index:auto}
+html.ui #p-inv #invModal.on{display:block}
+html.ui #p-inv #invModal>div.iwin{width:100%;max-height:none;overflow:visible;padding:0;border-radius:0;background:none}
+html.ui #p-inv #invClose{display:none}
+html.ui #p-inv #invModal.on+.uiEmpty{display:none}
+/* かんたんの部品 */
+.uiCars{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
+.uiCars button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 4px 8px;cursor:pointer;font-size:12.5px;line-height:1.25;min-height:44px;color:var(--ink)}
+.uiCars button .cico{width:96px;height:42px}
+.uiCars button.on{border-color:var(--ink);background:var(--panel);box-shadow:inset 0 0 0 1px var(--ink);font-weight:700}
+.uiCars button:hover{border-color:var(--ink)}
+.uiH{font:700 15px/1.3 "Noto Sans JP",Inter,sans-serif;color:var(--ink);margin:16px 0 8px}
+.uiH:first-child{margin-top:4px}
+.uiBox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:13px;width:max-content;max-width:100%}
+.uiBox span{color:var(--mute)}.uiBox b{font:700 16px/1.25 "Space Grotesk",sans-serif;text-align:right}
+.uiPills{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.uiRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.uiRow>select{flex:1 1 200px;width:auto}
+.uiRow label{display:grid;gap:2px;font-size:12px;color:var(--mute);flex:1 1 200px}
+.uiGo{width:100%;height:56px!important;font-size:18px!important;border-radius:12px!important;margin-top:12px}
+.uiMore{display:grid;gap:6px;margin-top:14px}
+.uiMore>b{font-size:13px;color:var(--mute);font-weight:500}
+.uiMore button{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:48px;padding:6px 12px;cursor:pointer;text-align:left;font-size:14px;color:var(--ink)}
+.uiMore button small{color:var(--mute);font-size:12px;display:block}
+.uiMore button:after{content:'›';font-size:20px;color:var(--mute)}
+.uiMore button:hover{border-color:var(--ink)}
+.uiRes{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.uiRes div{border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--bg)}
+.uiRes div:first-child{grid-column:1/-1;text-align:center;background:var(--mint);color:#0d2a1b;border-color:transparent}
+.uiRes small{display:block;color:var(--mute);font-size:12px}
+.uiRes div:first-child small{color:#1d4a33}
+.uiRes b{font:700 18px/1.2 "Space Grotesk",Inter,sans-serif}
+.uiRes div:first-child b{font-size:40px;line-height:1.05}
+.uiRes em{font-style:normal;font-size:13px;margin-left:6px}
+.uiRes div:first-child em{display:block;margin:2px 0 0}
+.uiEmpty{color:var(--mute);font-size:13px;padding:10px 2px}
+.uiNote{color:var(--mute);font-size:12.5px;margin:8px 0 0}
+#p-eRes:not(:has(.uiRes)) .uiResGo{display:none}
+/* 最初に出す「画面の形」選び */
+html.ui #uiPick.on,html.uiC #uiPick.on{display:flex}
+#uiPick{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.5);align-items:center;justify-content:center;padding:12px}
+#uiPick>div{background:var(--bg);color:var(--ink);border-radius:16px;padding:18px;width:min(760px,100%);max-height:94dvh;overflow:auto}
+#uiPick h2{font:700 24px/1.2 "Noto Sans JP",Inter,sans-serif;margin:0 0 4px}
+#uiPick p{margin:0 0 12px;color:var(--mute);font-size:14px}
+#uiPick .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:600px){#uiPick .opts{grid-template-columns:minmax(0,1fr)}}
+#uiPick .opts button{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px 14px;text-align:left;cursor:pointer;min-height:84px;color:var(--ink);font-size:14px;line-height:1.4}
+#uiPick .opts button b{display:block;font-size:17px;margin-bottom:2px}
+#uiPick .opts button span{color:var(--mute);font-size:13px}
+#uiPick .opts button.on{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+#uiPick .opts button.rec{background:var(--mint);color:#0d2a1b;border-color:transparent}
+#uiPick .opts button.rec span{color:#1d4a33}
+#uiPick .row{justify-content:flex-end}
+/* 元の画面に足す「画面の形」ボタン */
+html.uiC #uiPick{display:none}
+#uiClassicBtn{display:none}
+html.uiC #uiClassicBtn{display:inline-flex;align-items:center}
+/* スマホ */
+@media(max-width:900px){
+ html.ui{--uiBarH:56px;--hdrH:50px}
+ html.ui body{overflow:hidden}
+ html.ui header.top{gap:8px;padding:0 10px;overflow:hidden}
+ html.ui header.top>.brand{font-size:15px;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap}
+ html.ui header.top>#clsBtn{max-width:46vw;height:38px}
+ html.ui header.top>#clsBtn .cico{width:44px;height:21px}
+ html.ui header.top>.sum{display:none}
+ html.ui #uiBar{padding:5px 6px;gap:5px}
+ html.ui #uiBar button{flex-direction:column;gap:1px;font-size:13px;padding:0 2px;border-radius:10px}
+ html.ui #uiBar button svg{width:18px;height:18px}
+ html.ui main.app{display:flex;flex-direction:column;height:calc(100dvh - var(--hdrH) - var(--uiBarH));overflow:hidden}
+ html.ui section.view{flex:none;height:36dvh;min-height:220px;order:1}
+ html.ui body.sim section.view{height:58dvh}
+ html.ui aside.right{flex:1 1 auto;min-height:0;order:2;border:0;border-top:1px solid var(--line)}
+ html.ui .cgbox{grid-template-columns:auto auto auto auto;top:auto;bottom:62px;right:8px;left:8px;padding:5px 10px}
+ html.ui .ovl{max-width:calc(100% - 16px)}
+ html.ui #uiSub button{padding:0 10px;font-size:13.5px}
+ html.ui #p-place .lib{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html.ui .uiGo{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+}
+@media(max-width:900px) and (pointer:coarse){html.ui #uiTools .btn,html.ui #uiTools .seg button{min-height:40px;height:40px}}
+@media(prefers-reduced-motion:reduce){html.ui *{transition:none!important}}
+/* エンジン解析（別の作業が作る #p-eng）は、解析の「エンジン」の枠の中では常に出す */
+html.ui #p-engSlot #p-eng{display:block!important}
+html.ui #p-engSlot.uiShow{display:block!important}
+html.ui [hidden]{display:none!important}
+html.ui .uiCars .cico svg{width:100%;height:100%;display:block}
+
+/* ---- 2026-12-15 モードの中の大きな区分をカードにして横スワイプ ---- */
+html.ui #uiDeck{display:none}
+html.ui.uiDeckOn aside.right{display:flex;flex-direction:column;overflow:hidden}
+html.ui.uiDeckOn aside.right>#uiSub{flex:0 0 auto}
+html.ui.uiDeckOn #uiDeck{display:flex;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;gap:10px;padding:10px 14px 12px;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+html.ui #uiDeck::-webkit-scrollbar{display:none}
+html.ui .uiCard{flex:0 0 100%;box-sizing:border-box;scroll-snap-align:center;scroll-snap-stop:always;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:0 12px 16px;overscroll-behavior-y:contain}
+html.ui .uiCardH{position:sticky;top:0;z-index:3;background:var(--panel);margin:0 -12px 6px;padding:10px 12px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);font-size:18px}
+html.ui .uiCardH span{display:flex;align-items:center;gap:6px}
+html.ui .uiCardH small{font-size:12px;color:var(--mute);min-width:3em;text-align:center}
+html.ui .uiCardGo{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
+html.ui .uiCardGo:disabled{opacity:.3;cursor:default}
+html.ui .uiCard>.pane{padding-left:0;padding-right:0;overflow:visible}
+@media(max-width:900px){
+ html.ui.uiDeckOn #uiDeck{padding:8px 10px 10px;gap:8px}
+ html.ui .uiCardH{font-size:16px;padding:8px 12px 6px}
+ /* 3Dの上の重さ・重心の表示を小さく（2段・小さい字） */
+ html.ui .cgbox{padding:4px 8px;gap:0 8px;font-size:10.5px;left:auto;right:6px;grid-template-columns:auto auto}
+ html.ui .cgbox b{font-size:12.5px}
+ html.ui .cgbox span{font-size:10.5px}
+}
