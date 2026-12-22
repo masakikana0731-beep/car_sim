@@ -1,0 +1,756 @@
+<title>インバーター設計 入力情報ガイド</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@700;900&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+Math&display=swap">
+<style>
+/* Layout: engineering handbook. Sticky tab bar, phase selector as four gauge cards, items as rows grouped by category. */
+:root {
+  --bg: #f4f6f5; --surface: #ffffff; --sunk: #eef1f0; --fg: #18212b; --muted: #5a6572; --line: #d8dfdd;
+  --accent: #0c6b66; --accent-ink: #ffffff;
+  --p1: #5868c9; --p2: #11897a; --p3: #c97a10; --p4: #b23a3a;
+  --p1-bg: #eceefb; --p2-bg: #e3f4f1; --p3-bg: #fbf1e2; --p4-bg: #f9e8e8;
+  --ok: #1d7f45; --part: #a26a00; --no: #8a8f98;
+  --f-display: 'Zen Kaku Gothic New', 'Noto Sans JP', system-ui, sans-serif;
+  --f-body: 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --f-math: 'Noto Sans Math', 'STIX Two Math', 'Cambria Math', serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111619; --surface: #182024; --sunk: #1f292e; --fg: #e6ece9; --muted: #9aa7ae; --line: #2c393f;
+  --accent: #3fb8ad; --accent-ink: #0b1513;
+  --p1: #8f9cf0; --p2: #3cc2ae; --p3: #eba64a; --p4: #ee7a72;
+  --p1-bg: #20253f; --p2-bg: #163330; --p3-bg: #352816; --p4-bg: #3a1f1f;
+  --ok: #5fd08c; --part: #e5b34a; --no: #7c868d; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111619; --surface: #182024; --sunk: #1f292e; --fg: #e6ece9; --muted: #9aa7ae; --line: #2c393f;
+  --accent: #3fb8ad; --accent-ink: #0b1513;
+  --p1: #8f9cf0; --p2: #3cc2ae; --p3: #eba64a; --p4: #ee7a72;
+  --p1-bg: #20253f; --p2-bg: #163330; --p3-bg: #352816; --p4-bg: #3a1f1f;
+  --ok: #5fd08c; --part: #e5b34a; --no: #7c868d; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.7; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.35; margin: 0; }
+h1 { font-size: clamp(22px, 3.2vw, 30px); font-weight: 900; letter-spacing: .01em; }
+h2 { font-size: 21px; font-weight: 900; }
+h3 { font-size: 16.5px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+code { background: var(--sunk); padding: .05em .35em; border-radius: 4px; }
+.muted { color: var(--muted); }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* header */
+.masthead { background: var(--surface); border-bottom: 1px solid var(--line); }
+.masthead .wrap { padding-block: 22px 0; display: grid; gap: 6px; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--muted); max-width: 70ch; }
+.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tabs .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tabs a { flex: none; text-decoration: none; color: var(--muted); padding: 11px 14px 10px; border-bottom: 3px solid transparent; font-weight: 500; font-size: 14.5px; }
+.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+.tabs a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main .wrap { padding-block: 22px 60px; display: grid; gap: 22px; }
+
+/* phase selector */
+.phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 860px) { .phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.phase { text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px; cursor: pointer; display: grid; gap: 4px; position: relative; overflow: hidden; }
+.phase::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--pc); }
+.phase .ph-name { font-family: var(--f-display); font-weight: 900; font-size: 18px; }
+.phase .ph-when { font-size: 12.5px; color: var(--muted); }
+.phase .ph-acc { font-family: var(--f-mono); font-size: 12px; color: var(--pc); }
+.phase .ph-prog { font-size: 12.5px; color: var(--muted); }
+.phase .bar { height: 4px; background: var(--sunk); border-radius: 2px; overflow: hidden; }
+.phase .bar i { display: block; height: 100%; background: var(--pc); width: 0; }
+.phase[aria-pressed="true"] { background: var(--pcb); border-color: var(--pc); }
+.ph1 { --pc: var(--p1); --pcb: var(--p1-bg); } .ph2 { --pc: var(--p2); --pcb: var(--p2-bg); }
+.ph3 { --pc: var(--p3); --pcb: var(--p3-bg); } .ph4 { --pc: var(--p4); --pcb: var(--p4-bg); }
+
+.brief { background: var(--pcb); border: 1px solid var(--pc); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 22px; }
+@media (max-width: 760px) { .brief { grid-template-columns: minmax(0, 1fr); } }
+.brief .goal { grid-column: 1 / -1; font-weight: 500; }
+.kv { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; font-size: 14px; }
+.kv b { color: var(--pc); font-weight: 700; font-size: 12.5px; padding-top: 1px; }
+
+/* filters */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 4px 11px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.search { flex: 1 1 200px; min-width: 0; font: inherit; font-size: 14px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); }
+.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+
+/* item list */
+.cat { display: grid; gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.cat-head { padding: 12px 16px; background: var(--sunk); display: grid; gap: 2px; border-bottom: 1px solid var(--line); }
+.cat-head .sum { font-size: 13.5px; color: var(--muted); }
+.cat-head .sum b { color: var(--pc); }
+.item { border-top: 1px solid var(--line); padding: 12px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+.item:first-of-type { border-top: 0; }
+.item input[type=checkbox] { margin-top: 5px; width: 17px; height: 17px; accent-color: var(--pc); }
+.item .row1 { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.item .name { font-weight: 700; font-size: 15.5px; }
+.item .what { font-size: 13px; color: var(--muted); }
+.item .now { grid-column: 2; font-size: 14.5px; padding: 6px 10px; background: var(--pcb); border-radius: 6px; }
+.item .meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.item details { grid-column: 2; font-size: 13.5px; }
+.item summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.item.done .name { text-decoration: line-through; text-decoration-color: var(--pc); text-decoration-thickness: 2px; }
+.need { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--pc); color: var(--pc); white-space: nowrap; }
+.need.n2 { background: var(--pc); color: var(--surface); }
+.tag { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--sunk); color: var(--muted); }
+.ev { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; border: 1px solid currentColor; }
+.ev.ok { color: var(--ok); } .ev.part { color: var(--part); } .ev.no { color: var(--no); }
+.why { margin: 6px 0 8px; }
+.steps4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+@media (max-width: 760px) { .steps4 { grid-template-columns: minmax(0, 1fr); } }
+.steps4 > div { border: 1px solid var(--line); border-top: 3px solid var(--pc); border-radius: 6px; padding: 6px 8px; font-size: 12.8px; background: var(--surface); }
+.steps4 > div b { display: block; font-size: 11.5px; color: var(--pc); }
+.steps4 > div.cur { background: var(--pcb); }
+.empty { padding: 24px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; }
+
+/* tables */
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.2px; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+thead th { background: var(--sunk); font-size: 12.5px; position: sticky; top: 0; }
+.mx { min-width: 980px; }
+.mx td.c { width: 19%; }
+.mx th.ph { color: var(--pc); border-bottom: 3px solid var(--pc); }
+.mx tr.grp th { background: var(--surface); font-family: var(--f-display); font-size: 14px; padding-top: 12px; }
+.mk { font-family: var(--f-mono); font-weight: 600; color: var(--pc); margin-right: 4px; }
+.mk.m0 { color: var(--no); }
+.sticky1 { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+
+/* logic */
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 900px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.flow a { text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; }
+.flow a:hover { border-color: var(--accent); }
+.flow .n { font-family: var(--f-mono); font-size: 11.5px; color: var(--accent); }
+.flow .t { font-weight: 700; font-size: 14px; }
+.flow .s { font-size: 12px; color: var(--muted); }
+.loopnote { font-size: 13.5px; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 10px 14px; }
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; scroll-margin-top: 60px; }
+.step-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.step-head .n { font-family: var(--f-mono); font-weight: 600; color: var(--accent); font-size: 14px; }
+.step .model { font-size: 13.5px; }
+.step .model b { color: var(--accent); }
+.eqs { display: grid; gap: 4px; background: var(--sunk); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+.eq { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.eq > div:first-child { min-width: 0; overflow-x: auto; }
+.eq .lbl { font-size: 12px; color: var(--muted); text-align: right; max-width: 16em; }
+@media (max-width: 640px) { .eq { grid-template-columns: minmax(0, 1fr); } .eq .lbl { text-align: left; } }
+math { font-family: var(--f-math); font-size: 1.08em; }
+.eq math[display="block"] { margin: 2px 0; text-align: left; justify-content: flex-start; }
+.texsrc { font-family: var(--f-mono); font-size: 12.5px; white-space: pre-wrap; }
+.io { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-size: 13.5px; }
+@media (max-width: 640px) { .io { grid-template-columns: minmax(0, 1fr); } }
+.io > div { border-left: 3px solid var(--line); padding-left: 10px; }
+.io b { font-size: 12px; color: var(--muted); display: block; }
+.note { font-size: 13px; color: var(--muted); }
+.note b { color: var(--fg); }
+.caution { background: var(--p3-bg); border: 1px solid var(--p3); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 12.5px; color: var(--muted); align-items: center; }
+.section-title { display: grid; gap: 4px; }
+
+/* summary / print */
+.ov th[scope=row] { width: 7.5em; font-weight: 700; background: var(--sunk); }
+.ov thead th { font-family: var(--f-display); font-size: 15px; }
+.need-tbl td.m { text-align: center; font-family: var(--f-mono); width: 4.2em; }
+.pdf-only { display: none; }
+body.pdf { font-size: 10pt; background: #fff; }
+body.pdf .masthead, body.pdf .tabs { display: none; }
+body.pdf .pdf-only { display: block; }
+body.pdf main .wrap { max-width: none; padding: 0; display: block; }
+body.pdf main .wrap > * { margin-bottom: 10px; }
+body.pdf .need-tbl td, body.pdf .need-tbl th { padding: 1.6px 6px; font-size: 8pt; }
+body.pdf .scroll { overflow: visible; border-radius: 0; }
+body.pdf .mx { min-width: 0; }
+body.pdf table { font-size: 8.4pt; }
+body.pdf th, body.pdf td { padding: 3px 6px; }
+body.pdf thead th { position: static; }
+body.pdf .step { break-inside: avoid; padding: 10px 12px; border-radius: 6px; }
+body.pdf .flow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+body.pdf .eq { grid-template-columns: minmax(0, 1fr) 14em; }
+body.pdf .io { grid-template-columns: 1fr 1fr; }
+body.pdf .steps4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+body.pdf h2 { font-size: 15pt; }
+body.pdf .pb { break-before: page; }
+body.pdf tr { break-inside: avoid; }
+@page { size: A4; margin: 12mm 12mm 13mm; }
+@media (prefers-reduced-motion: no-preference) { .phase .bar i { transition: width .25s ease; } }
+</style>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">evinv ／ EV トラクションインバーター 損失・熱設計</div>
+    <h1>インバーター設計 入力情報ガイド</h1>
+    <p class="lede">損失・熱・寿命の計算に入れる設計情報を、概算設計から量産設計までの 4 段階に分けて整理しました。計算のロジック・数式・モデルもまとめています。</p>
+  </div>
+</header>
+<nav class="tabs" aria-label="表示の切り替え">
+  <div class="wrap">
+    <a href="#list" data-view="list">フェーズ別リスト</a>
+    <a href="#matrix" data-view="matrix">比較マトリクス</a>
+    <a href="#logic" data-view="logic">計算ロジック・数式</a>
+    <a href="#summary" data-view="summary">まとめ</a>
+  </div>
+</nav>
+<main><div class="wrap" id="app"></div></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+'use strict';
+/* ---------------------------------------------------------------- data: phases */
+const PHASES = [
+  { id: 1, key: 'p1', name: '概算設計', en: 'Concept', when: '企画〜方式検討',
+    goal: '素子の種類・耐圧・チップ面積・冷却方式・スイッチング周波数の当たりをつけ、成立するかを判断する。',
+    acc: '損失 ±20–30%・Tj ±15–20 K',
+    src: 'カタログ・データシートの typ 値、類似品の公開データ、車両の目標諸元',
+    model: '線形 dq モーター、Esw の 1 点スケーリング、データシートの Foster ＋ 冷却器 Rth 一定',
+    out: '候補の比較表、一番厳しい走行条件の特定、必要なチップ面積と冷却性能の見積り' },
+  { id: 2, key: 'p2', name: 'ベース設計', en: 'Base / A sample', when: '部品選定〜A サンプル設計',
+    goal: '部品を選定し、パワーモジュール・冷却器・バスバー・制御の構成を決める。',
+    acc: '損失 ±10–15%・Tj ±10 K',
+    src: '選定品のデータシート曲線、モーター FEA、冷却器 CFD、寄生成分の 3D 抽出',
+    model: '磁束マップのモーター、Esw 曲線のフィット、チップごとの Zth、流量依存の冷却器、相互熱抵抗',
+    out: '部品仕様、熱設計の成立性、変調方式・fsw・ディレーティングの方針' },
+  { id: 3, key: 'p3', name: '試作設計', en: 'Prototype / B sample', when: 'B サンプル試作〜実機評価',
+    goal: '実測でモデルを校正し、制御と保護の閾値を決める。',
+    acc: '損失 ±5%・Tj ±5 K',
+    src: 'ダブルパルス試験（DPT）、過渡熱抵抗測定、TSEP 校正、効率マップ実測、ダイナモ、実車ログ',
+    model: '実測 LUT（Esw・導通）、実測 Zth（構造関数）、実機 ECU の電流指令とディレーティング',
+    out: '校正済みモデル、保護閾値、信頼性試験の条件' },
+  { id: 4, key: 'p4', name: '量産設計', en: 'Production / C sample–SOP', when: 'C サンプル〜量産開始',
+    goal: 'ばらつき・経年・使われ方の分布を入れて、寿命と保護を保証する。',
+    acc: '統計的な保証（ワースト値・B10 寿命・パーセンタイル）',
+    src: 'ロットばらつき（max 値）、信頼性試験、経年データ、市場の使われ方統計',
+    model: 'ワースト条件の組合せ、モンテカルロ、信頼度付きの寿命モデル',
+    out: '設計保証、ディレーティング・保護の最終値、量産検査の基準' }
+];
+const NEED = ['不要', '推奨', '必須'];
+const OUTS = { loss: '損失', tj: 'Tj', life: '寿命', eff: '効率', cur: '電流', volt: '電圧' };
+const EVS = { ok: '対応済み', part: '一部対応', no: '未対応' };
+
+/* ---------------------------------------------------------------- data: categories and items
+   need: [概算, ベース, 試作, 量産]  2 = 必須, 1 = 推奨, 0 = 不要 */
+const CATS = [
+ { id: 'veh', name: '車両・使われ方（要求条件）',
+   sum: ['目標諸元と規格モード＋厳しい条件（0→100 km/h、最高速、坂道発進）', '設計諸元と社内の性能・耐久パターン（頻度付き）', '試作車の実走ログ（トルク・回転数・電圧・水温）で置き換え', '市場の使われ方の統計（頻度分布・パーセンタイル）と仕向け地の差'],
+   items: [
+   { id: 'veh-spec', name: '車両諸元', what: '質量、タイヤ動半径、減速比、ギア効率、走行抵抗（F0/F1/F2 または CdA・Crr）',
+     why: '駆動力からモーター軸トルク・回転数への換算に直接効きます。動半径と減速比の誤差は、そのまま回転数（＝電気周波数と必要電圧）の誤差になります。',
+     p: ['目標値・類似車の公表値（質量は最大積載時も）', '設計値（車重・タイヤサイズの仕様ごと）', '実測（コーストダウン試験の F0/F1/F2、実測の動半径）', '仕様・仕向け地・オプションごとの値、最大積載・牽引時'],
+     need: [2, 2, 2, 2], src: '車両企画書、諸元表、コーストダウン試験', out: ['cur', 'loss'],
+     ev: 'part', evn: '質量・動半径・減速比・ギア効率（vehicle_*.json）。走行抵抗はブラウザ版側で計算' },
+   { id: 'veh-mission', name: 'ミッションプロファイル（走行パターン）', what: '時刻ごとの車速・駆動力（またはトルク）・勾配と、評価に使う走行の組合せ',
+     why: '損失・Tj・寿命すべての入力です。どの走行で評価したかで結論が変わります。',
+     p: ['規格モード（WLTC など）＋厳しい条件の代表（0→100 km/h 全開、最高速の連続、坂道発進、連続登坂、サーキット周回）', '社内の性能・耐久パターン一式と、それぞれの使用頻度（年に何回・何時間）', '試作車の実走 CAN ログ（モータートルク・回転数・電池電圧・冷却水温度）に置き換え', '市場・フリートデータの統計（頻度分布、99 パーセンタイルの使い方）、仕向け地ごとの負荷スペクトル'],
+     need: [2, 2, 2, 2], src: 'ブラウザ版シミュレータ、法規モード、耐久パターン、CAN ログ、コネクテッドデータ', out: ['loss', 'tj', 'life', 'eff'],
+     ev: 'ok', evn: 'missions/*.csv（t, v, wheel_force, grade …）' },
+   { id: 'veh-extreme', name: '極限条件・保護が絡む条件', what: '坂道での停止保持（0 rpm）、ロック・ストール、スリップからグリップが戻るときのトルクの跳ね、急な回生、牽引・連続登坂',
+     why: '平均の損失は小さくても、1 相への電流集中や短時間の大電流で Tj のピークが決まる条件です。',
+     p: ['定常の代表値（勾配 %、保持時間、必要トルク）', '時間付きの条件（保持 5 s・30 s・繰返し回数）と、そのときの電流制限の方針', '実車での発生頻度と最大値の計測（ヒルホールドの時間、スリップ時の電流ピーク）', '誤使用・故障時（冷却水ポンプ停止、ストール継続、センサ異常）の扱いと保護の検証'],
+     need: [2, 2, 2, 2], src: '要求仕様、法規（坂道発進）、実車試験', out: ['tj', 'cur'],
+     ev: 'part', evn: 'hill_hold（勾配・時間）。スリップ・故障時は未対応' },
+   { id: 'veh-env', name: '環境条件', what: '外気温の範囲、冷却水の入口温度（通常・最大）、標高、湿度',
+     why: '冷却水温度は Tj にほぼ 1:1 で効きます。標高は冷却性能と、宇宙線による故障率（耐圧の余裕）に効きます。',
+     p: ['最大冷却水温度 1 点（例: 65 °C）と外気温の上限', '冷却水温度の範囲と、冷却回路の構成（電池・モーター・DC-DC との順番）による入口温度の決まり方', '実車の冷却水温度の実測履歴（高温環境試験）', '仕向け地の気候統計、ラジエーター・ファンの劣化を見込んだ最大値'],
+     need: [2, 2, 2, 2], src: '環境仕様、熱マネジメント設計、高温試験', out: ['tj', 'life'],
+     ev: 'part', evn: '冷却水入口温度（一定値）' },
+   { id: 'veh-life', name: '寿命・保証目標', what: '年数、走行距離、稼働時間、許容故障率',
+     why: '寿命消費の合否判定の基準です。何回・何時間の走行に換算するかを決めます。',
+     p: ['目標値（例: 15 年・30 万 km）', '劣化モードごとの寿命配分（パワーサイクル・熱サイクル・湿度・宇宙線）', '信頼性試験の条件への換算（加速係数・試験時間）', '信頼度付きの目標（B10 寿命、市場不良率 ppm）と、使われ方の分布に対する保証'],
+     need: [1, 2, 2, 2], src: '製品企画、品質目標、AQG 324 などの試験規格', out: ['life'],
+     ev: 'part', evn: '1 走行あたりの寿命消費まで（年数への換算は未実装）' }
+ ]},
+ { id: 'bat', name: '電池・DC リンク',
+   sum: ['公称・最小・最大電圧と内部抵抗 1 値', 'OCV(SOC, 温度) 表・抵抗表・電流制限マップ、DC リンクコンデンサの選定', 'パック実測（パルス抵抗）と BMS の実装制限、コンデンサ温度の実測', '劣化後（EOL）の電圧・抵抗、低温時、コンデンサの経年'],
+   items: [
+   { id: 'bat-ocv', name: '電池電圧（OCV）', what: '開放電圧 OCV(SOC, 温度)、使用電圧範囲 Vmin–Vmax',
+     why: '電圧が低いと弱め界磁の電流が増え、同じトルクでも相電流が増えます。高いとスイッチング損失とサージ電圧が増えます。',
+     p: ['公称・最小・最大の 3 点', 'OCV–SOC–温度の表', 'パックの実測値', '劣化後（EOL）の値、低温時の最低電圧'],
+     need: [2, 2, 2, 2], src: '電池仕様書、BMS 設計', out: ['cur', 'loss'],
+     ev: 'ok', evn: 'battery.ocv_soc（SOC 表）。温度依存は未対応' },
+   { id: 'bat-r', name: '内部抵抗', what: 'R(SOC, 温度, 通電時間)',
+     why: '大電流時の電圧降下で、高回転域の相電流が増えます。',
+     p: ['1 値', 'SOC・温度ごとの表（10 s 値など）', 'パルス試験の実測', '劣化後（EOL）の値、低温時'],
+     need: [1, 2, 2, 2], src: '電池仕様書、パルス試験', out: ['cur'],
+     ev: 'ok', evn: 'battery.R_internal（1 値）' },
+   { id: 'bat-lim', name: '電流・電力の制限', what: '放電・充電（回生）の電流と電力の上限、時間依存（10 s・30 s・連続）',
+     why: '回生の上限や放電制限で、インバーターが実際に流す電流の上限が変わります。',
+     p: ['最大値', '時間・温度・SOC 依存のマップ', 'BMS の実装値', '劣化・低温時の制限'],
+     need: [1, 2, 2, 2], src: 'BMS 仕様', out: ['cur'],
+     ev: 'no', evn: '未対応（ブラウザ版の回生上限だけ反映）' },
+   { id: 'bat-cap', name: 'DC リンクコンデンサ', what: '容量、ESR(周波数, 温度)、リップル電流定格、熱抵抗、ESL',
+     why: 'リップル電流による発熱（フィルムコンデンサの寿命）と、主回路インダクタンス（サージ・Esw）に効きます。',
+     p: ['容量の目安（電圧リップルの要求から）', '選定品の ESR・定格・熱抵抗', '実測（温度上昇、リップル電流）', '経年（容量低下）とばらつき'],
+     need: [1, 2, 2, 2], src: 'コンデンサのデータシート、実測', out: ['loss', 'life'],
+     ev: 'no', evn: '未対応（リップル電流の式は「計算ロジック」の追加予定に記載）' }
+ ]},
+ { id: 'mot', name: 'モーター',
+   sum: ['外形線（トルク–回転数）と dq 定数（線形）', 'FEA の磁束マップ・損失マップ、制御の電流指令 LUT', 'ダイナモ実測で同定・効率マップ、実機 ECU の LUT', '磁石温度・ばらつきを含むマップ、量産 ECU の値'],
+   items: [
+   { id: 'mot-env', name: 'トルク–回転数特性（外形線）', what: '最大トルク・最大出力・最高回転数（電池電圧ごと）、短時間定格と連続定格',
+     why: '評価する動作点の範囲です。外形線の上で電圧制限と電流制限のどちらが効くかで、損失の出方が変わります。',
+     p: ['目標値・カタログの外形線', 'FEA で計算した外形線（電圧ごと）', 'ダイナモでの実測', '磁石温度・ばらつきを含めた保証値'],
+     need: [2, 2, 2, 2], src: 'モーター仕様書、FEA、ダイナモ', out: ['cur'],
+     ev: 'ok', evn: 'dq モデルから計算（envelope）' },
+   { id: 'mot-dq', name: '電気パラメータ', what: '極対数 p、磁石磁束 ψm、Ld、Lq、巻線抵抗 Rs',
+     why: 'トルクから相電流・電圧・力率への換算そのものです。',
+     p: ['定数（線形・飽和なし）', 'FEA の磁束マップ ψd(id, iq)・ψq(id, iq)（磁気飽和・交差結合込み）', '実測による同定（ダイナモでの電流・電圧から）', '温度依存（ψm(T磁石)、Rs(T銅)）とばらつき'],
+     need: [2, 2, 2, 2], src: 'モーター設計、FEA、ダイナモ', out: ['cur', 'volt'],
+     ev: 'part', evn: '定数（motor_*.json）。磁束マップは未対応' },
+   { id: 'mot-lut', name: '電流指令（id・iq の LUT）', what: 'トルク指令・回転数・電圧に対する id・iq 指令（MTPA・弱め界磁）',
+     why: '実機の電流は理想の最小電流点ではなく、制御の LUT で決まります。弱め界磁の余裕の取り方で、電流が数 % 変わります。',
+     p: ['計算（最小電流点）で代用', '制御設計の LUT', '実機 ECU の LUT', '量産 ECU の値（温度補正込み）'],
+     need: [0, 1, 2, 2], src: 'モーター制御設計', out: ['cur'],
+     ev: 'part', evn: '最小電流点の探索で代用' },
+   { id: 'mot-loss', name: 'モーター損失', what: '銅損（直流・交流抵抗）、鉄損、磁石渦電流損、機械損',
+     why: '電池から見た電力と冷却水への発熱に効きます。インバーターの電流は主にトルクで決まるので、Tj への影響は小さめです。',
+     p: ['簡易係数（鉄損 = kh·f + ke·f²）', 'FEA の損失マップ', 'ダイナモの効率マップ', '温度・ばらつき込み'],
+     need: [1, 1, 2, 2], src: 'FEA、ダイナモ', out: ['eff'],
+     ev: 'part', evn: '銅損（Rs）と鉄損の簡易式' },
+   { id: 'mot-ripple', name: 'PWM による電流リップル', what: '電流リップル幅 ΔIpp（インダクタンス・Vdc・fsw・変調率から）、高調波損失',
+     why: 'ターンオフ電流が ΔI/2 だけ増え、Eoff が増えます。fsw を下げると、モーター側の高調波損失が増えます。',
+     p: ['不要（fsw 下限の目安だけ）', '計算値', '実測波形', '—'],
+     need: [0, 1, 2, 1], src: '回路シミュレーション、実測', out: ['loss'],
+     ev: 'no', evn: '未対応' }
+ ]},
+ { id: 'dev', name: 'パワー半導体（チップ）',
+   sum: ['データシートの typ 値（25 / 150 °C の 1–2 点）と、1 点基準の Esw スケーリング', '選定品のデータシート曲線（Tj・電流・Rg 依存）', '実機 DPT（実バスバー・実ゲートドライバ）と、端子間で実測した導通特性', 'max 値（ロットばらつき）、経年ドリフト、社内のディレーティング規定'],
+   items: [
+   { id: 'dev-type', name: '素子の種類・耐圧・構成', what: 'SiC MOSFET / Si IGBT、耐圧クラス（750 V / 1200 V）、1 スイッチあたりの並列チップ数・チップ面積、パッケージ',
+     why: '損失と熱抵抗の桁を決める、いちばん上の選択です。',
+     p: ['候補を複数（耐圧・チップ面積の振り分け）', '選定（品番・チップ数）', '試作モジュールで確定', '量産品番、セカンドソース'],
+     need: [2, 2, 2, 2], src: 'メーカー資料、モジュール仕様', out: ['loss', 'tj'],
+     ev: 'ok', evn: 'data/*.json の差し替え' },
+   { id: 'dev-cond', name: '導通特性', what: 'Rds(on)(Tj, Id, Vgs) / Vce(Ic, Tj)、ダイオード Vf(If, Tj)、SiC の第 3 象限特性 Vsd(Vgs)',
+     why: 'サンプル計算では、SiC の損失の 7–8 割が導通損失でした。Tj に対する感度も大きい項目です。',
+     p: ['データシートの typ 値（25 °C と 150 °C の 2 点）', 'データシート曲線（Tj 3–5 点、電流による非線形、ゲート電圧）', '実モジュールの端子間で実測（内部配線抵抗込み）', 'max 値（ロットばらつきの上限）、経年ドリフト（SiC の Vth シフトによる Rds(on) 増加など）'],
+     need: [2, 2, 2, 2], src: 'データシート、カーブトレーサ', out: ['loss', 'tj'],
+     ev: 'ok', evn: 'Rds_on / Vce0・rce / Vf0・rd の Tj 表（電流の非線形は未対応）' },
+   { id: 'dev-sw', name: 'スイッチング損失', what: 'Eon・Eoff・Err（電流・電圧・Tj・ゲート抵抗 Rg・主回路インダクタンス Lσ に依存）',
+     why: 'fsw に比例して増える損失です。データシートの測定条件（Rg・Lσ）が実機と違うと、大きくずれます。',
+     p: ['データシート 1 点 ＋ 指数スケーリング（I^ki・V^kv）', 'データシート曲線（I・Rg・Tj）からフィットし、実機の Rg に換算', '実機 DPT（実バスバー・実ゲートドライバ、全温度）', 'ゲートドライバ部品の公差・ばらつきを含む上限'],
+     need: [2, 2, 2, 2], src: 'データシート、ダブルパルス試験', out: ['loss', 'tj'],
+     ev: 'ok', evn: 'switching.on / off / rr（E_ref・k_i・k_v・tc）' },
+   { id: 'dev-dead', name: 'デッドタイム・逆導通', what: 'デッドタイム、ボディダイオードの Vsd、同期整流の有無',
+     why: 'SiC は Vsd が 3–4 V と高いので、デッドタイム中のボディダイオード損失が無視できません。',
+     p: ['代表値', '設計値', 'ゲート波形の実測', '公差'],
+     need: [1, 2, 2, 2], src: 'ゲートドライバ設計、実測', out: ['loss'],
+     ev: 'ok', evn: 't_dead・V_sd' },
+   { id: 'dev-rating', name: '定格・制限', what: 'Tj,max（連続・短時間）、パルス電流、SOA、短絡耐量、Vds サージの上限',
+     why: '合否判定の基準であり、ディレーティングと保護の根拠になります。',
+     p: ['データシートの絶対最大定格', '同上 ＋ 社内の使用上限（例: 連続 Tj ≤ 150–165 °C。社内基準による）', '実測のサージ（Vpeak = Vdc + Lσ·di/dt）、短絡試験', '量産ばらつきを見込んだ最終ディレーティング'],
+     need: [2, 2, 2, 2], src: 'データシート、社内設計基準、実測', out: ['tj', 'volt'],
+     ev: 'part', evn: 'Tj_max での判定のみ' },
+   { id: 'dev-tsep', name: '温度センサ・TSEP', what: 'NTC の位置と Tj までの伝達関数、TSEP（Vsd(Tj) など温度に敏感な電気量）の校正',
+     why: '実機で Tj を推定・保護するための情報で、モデルの検証にも使います。',
+     p: ['不要', 'NTC の位置と熱モデル', '校正データ（温度槽）', 'ばらつき・推定誤差の上限'],
+     need: [0, 1, 2, 2], src: 'モジュール仕様、校正試験', out: ['tj'],
+     ev: 'no', evn: '未対応' }
+ ]},
+ { id: 'ctl', name: 'ゲート駆動・制御',
+   sum: ['データシート推奨のゲート条件、固定 fsw', 'Rg・Vgs の設計値、変調方式と fsw の方針、ディレーティングの方針', '実機の調整値、保護閾値をモデル＋実測で決める', '推定誤差・公差を見込んだ最終値'],
+   items: [
+   { id: 'ctl-gate', name: 'ゲート条件', what: 'Vgs（オン・オフ）、Rg（オン・オフ）、ドライバの駆動能力',
+     why: 'Esw と、サージ電圧・EMI のトレードオフを決めます。',
+     p: ['データシートの推奨値', '設計値', '実機の調整値', '部品公差'],
+     need: [1, 2, 2, 2], src: 'ゲートドライバ設計', out: ['loss', 'volt'],
+     ev: 'part', evn: 'Esw の基準条件として間接的に' },
+   { id: 'ctl-pwm', name: 'スイッチング周波数・変調方式', what: 'fsw（固定・運転点で可変）、SVPWM / DPWM / 過変調、切り替えの条件',
+     why: 'DPWM はスイッチング回数を 2/3 に減らせますが、電流リップルと騒音が増えます。低速で fsw を下げると Tj のリップルが下がります。',
+     p: ['1 値', '運転点ごとの方針', '実装マップ', '量産値'],
+     need: [2, 2, 2, 2], src: '制御設計', out: ['loss', 'tj'],
+     ev: 'part', evn: '固定 fsw・正弦波 PWM 近似' },
+   { id: 'ctl-derate', name: 'ディレーティング・保護', what: '温度・電流のディレーティング曲線、過温度保護の閾値、ストール時の電流制限',
+     why: '実車では Tj が上がるとトルクを絞ります。モデルにも同じ制御を入れないと、Tj を過大に見積もります。',
+     p: ['なし（制限なしで最悪値を見る）', '方針（何 °C から何 % 絞るか）', '閾値の決定（モデル＋実測）', '推定誤差を見込んだ最終値'],
+     need: [0, 1, 2, 2], src: '制御設計、保護設計', out: ['tj', 'cur'],
+     ev: 'no', evn: '未対応' },
+   { id: 'ctl-sense', name: '電流センサ・制御精度', what: '電流センサのオフセット・ゲイン誤差、電流制御の応答',
+     why: 'センサ誤差のぶん、実電流が指令より大きくなることがあります。',
+     p: ['不要', '仕様値', '実測', '公差・経年'],
+     need: [0, 1, 1, 2], src: 'センサ仕様、実測', out: ['cur'],
+     ev: 'no', evn: '未対応' }
+ ]},
+ { id: 'th', name: 'パッケージ・熱経路',
+   sum: ['データシートの Rth(j-c) と、冷却器 Rth 一定', 'チップごとの Foster / Cauer、相互熱抵抗、冷却器 CFD（流量依存）', '過渡熱抵抗の実測（構造関数）、冷却器の実測', '実装ばらつき・経年（ダイアタッチ劣化・TIM のポンプアウト・冷却水の劣化）'],
+   items: [
+   { id: 'th-jc', name: 'Zth(j-c)', what: '接合–ケース（またはピンフィン基板）の過渡熱インピーダンス。チップごと（IGBT とダイオードは別）',
+     why: 'Tj を決める主な経路です。数 ms–1 s の時定数が、加速時や停止保持時の Tj ピークに効きます。',
+     p: ['データシートの Rth(j-c)、あれば Foster 係数', 'データシートの Foster 係数（チップごと）、FEA で Cauer', '実測（過渡熱抵抗測定、構造関数）', 'ばらつき・経年（ダイアタッチ劣化による増加）'],
+     need: [2, 2, 2, 2], src: 'データシート、FEA、過渡熱抵抗測定', out: ['tj', 'life'],
+     ev: 'ok', evn: 'zth_jc_switch / zth_jc_diode（Foster）' },
+   { id: 'th-cw', name: 'Zth(c-w)・冷却器', what: 'ケース–冷却水の熱抵抗（流量・水温に依存）、冷却器の構造（ピンフィン直接冷却など）、圧損',
+     why: 'SiC の小さなチップでは、Rth(c-w) が全体の半分近くを占めます（サンプル: 0.075 / 0.155 K/W）。',
+     p: ['Rth 一定', 'CFD で Rth(流量)・圧損(流量)', '実測', '流路の詰まり・冷却水劣化'],
+     need: [2, 2, 2, 2], src: '冷却器設計、CFD、実測', out: ['tj'],
+     ev: 'part', evn: 'zth_ch（Foster、流量依存なし）' },
+   { id: 'th-coup', name: '熱干渉（相互熱抵抗）', what: '同じ相の上下、隣の相、IGBT↔ダイオードのあいだの相互熱インピーダンス（マトリクス）',
+     why: '停止保持のように 1 相だけが発熱する条件や、隣のチップが熱いときの Tj に効きます。',
+     p: ['無視（または補正係数）', 'FEA のマトリクス', '実測（1 チップを加熱し、全チップを測定）', '—'],
+     need: [0, 1, 2, 1], src: 'FEA、実測', out: ['tj'],
+     ev: 'no', evn: '未対応' },
+   { id: 'th-tim', name: 'TIM・ダイアタッチ・実装', what: 'TIM の厚み・熱伝導率、はんだ／焼結、ボイド率',
+     why: '熱抵抗のばらつきと、経年劣化の主な原因です。',
+     p: ['代表値', '設計値', '断面観察・ボイド測定', '製造公差、経年（ポンプアウト・クラック）'],
+     need: [1, 1, 2, 2], src: '実装設計、断面観察、信頼性試験', out: ['tj', 'life'],
+     ev: 'part', evn: 'Zth に含めて扱う' },
+   { id: 'th-cool', name: '冷却水の条件', what: '流量、入口温度、冷媒（LLC 濃度）、冷却回路での順番（直列・並列）、ポンプ制御',
+     why: '流量が下がると Rth(c-w) が増えます。上流にある機器の発熱で、入口温度も上がります。',
+     p: ['1 点（流量・入口温度）', '運転条件ごとの流量・温度', '実車での測定', '故障時（ポンプ停止・低流量）の扱い'],
+     need: [2, 2, 2, 2], src: '熱マネジメント設計、実車測定', out: ['tj'],
+     ev: 'part', evn: '入口温度一定。流量は未対応' }
+ ]},
+ { id: 'par', name: '電気実装・寄生成分',
+   sum: ['主回路インダクタンスの目標値', '3D 抽出（バスバー・モジュール・コンデンサ）、並列チップの配置', 'DPT 波形から実測、チップ温度分布の測定', '公差と、並列チップのばらつき統計'],
+   items: [
+   { id: 'par-l', name: '主回路インダクタンス Lσ', what: 'バスバー・モジュール・コンデンサを含む転流ループのインダクタンス',
+     why: 'サージ電圧（Lσ·di/dt）と Esw に効きます。データシートの Esw は、特定の Lσ で測った値です。',
+     p: ['目標値', '3D 電磁界解析で抽出', 'DPT 波形から実測', '公差'],
+     need: [1, 2, 2, 1], src: '電磁界解析、DPT', out: ['loss', 'volt'],
+     ev: 'no', evn: '未対応（Esw を実機の DPT 値にすれば間接的に反映）' },
+   { id: 'par-para', name: '並列チップの電流配分', what: 'チップ間の Rds(on)・Vth のばらつき、ゲート・ソース配線の対称性',
+     why: 'いちばん熱いチップが寿命を決めます。平均値では見えません。',
+     p: ['均等配分と仮定', 'レイアウト上の偏り（解析）', '実測（開封モジュールの IR・電流分布）', 'ばらつき統計からワーストのチップ'],
+     need: [0, 1, 2, 2], src: 'レイアウト解析、実測', out: ['tj', 'life'],
+     ev: 'no', evn: '未対応' },
+   { id: 'par-r', name: '配線・端子の抵抗損失', what: 'バスバー、端子、電流センサ（シャント）の抵抗',
+     why: '大電流では数十 W になり、端子・バスバーの温度にも効きます。',
+     p: ['無視または一括値', '計算値', '実測', '—'],
+     need: [0, 1, 1, 1], src: '設計計算、実測', out: ['loss', 'eff'],
+     ev: 'no', evn: '未対応' }
+ ]},
+ { id: 'rel', name: '信頼性・寿命',
+   sum: ['文献の寿命式（Bayerer など）で相対比較', 'モジュールメーカーの寿命曲線、複数ミッションの頻度配分', '自社のパワーサイクル・熱サイクル試験で係数を合わせる', 'ワイブル分布で信頼度付き、市場の使用分布で確率的に評価'],
+   items: [
+   { id: 'rel-pc', name: 'パワーサイクル寿命（チップ側）', what: '寿命曲線 Nf(ΔTj, Tj,max または Tj,min, 通電時間 ton, 電流・ワイヤ条件)',
+     why: 'ボンドワイヤとダイアタッチの疲労です。数秒周期の Tj の上下で決まります。',
+     p: ['文献の式（Bayerer 式など）', 'モジュールメーカーの曲線', '自社試験（秒オーダー・分オーダーの両方。AQG 324 の PCsec・PCmin など）', '信頼度付き（ワイブル分布、B10）'],
+     need: [1, 2, 2, 2], src: '文献、メーカー資料、パワーサイクル試験', out: ['life'],
+     ev: 'ok', evn: 'Bayerer 式 ＋ Miner 則（相対比較用）' },
+   { id: 'rel-tc', name: '熱サイクル寿命（ケース側）', what: 'はんだ・基板・TIM の疲労（ケース温度の数分〜数時間の上下、外気温の日変化）',
+     why: '冷却水温度やケース温度のゆっくりした変化で決まる、チップ側とは別の劣化モードです。',
+     p: ['不要', 'メーカーデータ', '試験', '統計'],
+     need: [0, 1, 2, 2], src: 'メーカー資料、熱サイクル試験', out: ['life'],
+     ev: 'no', evn: '未対応（ケース温度 T_case は出力済み）' },
+   { id: 'rel-other', name: 'その他の劣化モード', what: 'SiC のゲート酸化膜・Vth ドリフト、宇宙線による故障（耐圧の余裕）、高温高湿（H3TRB）、ボディダイオードのバイポーラ劣化',
+     why: '損失・Tj の計算からは出てきませんが、素子選定と電圧の余裕を決めます。',
+     p: ['耐圧の余裕の方針（電池最大電圧に対して）', 'メーカーデータ', '試験', '量産判定・市場監視'],
+     need: [1, 1, 2, 2], src: 'メーカー資料、信頼性試験', out: ['life', 'volt'],
+     ev: 'no', evn: '未対応' },
+   { id: 'rel-agg', name: '損傷の集計方法', what: 'レインフロー計数、Miner 則、ミッションごとの使用頻度の重み付け',
+     why: '何を何回走るかの仮定で、寿命が桁で変わります。',
+     p: ['1 ミッション × 回数', '複数ミッションを頻度で重み付け', '実走ログで頻度を更新', '市場の使用分布でモンテカルロ（確率的な寿命）'],
+     need: [1, 2, 2, 2], src: '耐久計画、市場データ', out: ['life'],
+     ev: 'part', evn: '1 ミッションごとの寿命消費（重み付けは未実装）' }
+ ]},
+ { id: 'val', name: '検証・校正用の実測データ',
+   sum: ['類似品・ベンチマークの公開データで桁を確認', '評価ボード・既存モジュールでの予備測定', 'インバーター効率マップ・Tj・冷却水温度の実測でモデル係数を合わせる', '量産品の抜き取り測定、市場データでモデルを更新'],
+   items: [
+   { id: 'val-eff', name: 'インバーター効率マップの実測', what: 'パワーアナライザで測った入力・出力電力（運転点ごと・温度ごと）',
+     why: '損失モデル全体の検証になります。導通とスイッチングの係数を分けて合わせられます。',
+     p: ['類似品の公開データ', '既存品・評価ボードでの予備測定', '試作インバーターの全運転点を実測', '量産品の抜き取り'],
+     need: [0, 1, 2, 2], src: 'ベンチ試験', out: ['loss', 'eff'],
+     ev: 'no', evn: '比較・自動フィットの機能は今後' },
+   { id: 'val-tj', name: 'Tj・温度の実測', what: 'TSEP、光ファイバ温度計、開封モジュールの IR、NTC、冷却水温度',
+     why: '熱モデル（Zth・冷却器）の検証に使います。',
+     p: ['不要', '予備測定', '運転中の Tj（TSEP）と冷却水・ケース温度', '抜き取り・市場の NTC ログ'],
+     need: [0, 1, 2, 2], src: 'ベンチ試験、実車', out: ['tj'],
+     ev: 'no', evn: '今後' },
+   { id: 'val-log', name: '実車・ベンチの時系列ログ', what: 'トルク指令・回転数・相電流・電圧・NTC・冷却水温度の時系列',
+     why: '走行から Tj までを通しで検証し、ミッションの代表性を確認します。',
+     p: ['不要', '前モデル車のログがあれば', '試作車・HILS・ダイナモのログ', '市場・フリートのログ'],
+     need: [0, 1, 2, 2], src: 'CAN ログ、計測器', out: ['loss', 'tj', 'life'],
+     ev: 'part', evn: 'CSV として入力可能。比較機能は今後' }
+ ]}
+];
+
+/* ---------------------------------------------------------------- data: calculation logic */
+const STEPS = [
+ { id: 's1', n: '1', title: '走行データ → 車輪の駆動力', short: '車速・駆動力・勾配',
+   model: 'ブラウザ版シミュレータの車両運動モデルの出力（トラクション制御・回生上限まで反映した駆動力）をそのまま使います。速度パターンしかない場合は、走行抵抗の式で駆動力を作ります。',
+   eqs: [
+     [String.raw`F = m(1+\delta)\,\frac{dv}{dt} + F_0 + F_1 v + F_2 v^2 + m g \sin\theta`, '速度パターンから作る場合（δ: 回転部分の等価質量比）'],
+     [String.raw`F_f[k] = F_f[k-1] + \left(1-e^{-\Delta t/\tau}\right)\left(F[k]-F_f[k-1]\right),\quad \tau = 0.2\ \mathrm{s}`, '一次遅れの平滑化（ブラウザ版の細かい駆動・回生の切り替えを除く）']
+   ],
+   inp: '時刻 t、車速 v、駆動力 F（または走行抵抗 F0/F1/F2・質量）、勾配 θ', outp: '車輪の駆動力 F(t)、車速 v(t)',
+   note: '<b>前提：</b>ブラウザ版の駆動力は、車輪で発生した力です（ドライブトレイン効率 0.90 を含む）。evinv はこれをギア効率 0.97 でモーター軸に戻すので、モータートルクはブラウザ版の値の約 93% になります。',
+   up: ['規格モード＋ブラウザ版の走行', '社内の性能・耐久パターン', '実走ログのモータートルクを直接入力（このステップを省略）', '市場の負荷スペクトルから合成'] },
+ { id: 's2', n: '2', title: '車輪 → モーター軸', short: 'トルク・回転数',
+   model: '固定減速比と一定のギア効率で換算します。回生時は効率を逆向きにかけます。',
+   eqs: [
+     [String.raw`\omega_m = \frac{v\,G}{R_w},\qquad f_e = \frac{p\,\omega_m}{2\pi}`, '回転数と電気周波数'],
+     [String.raw`T_m = \begin{cases} \dfrac{F R_w}{G\,\eta_g} & (F \ge 0,\ \text{力行}) \\[6pt] \dfrac{F R_w\,\eta_g}{G} & (F < 0,\ \text{回生}) \end{cases}`, 'モーター軸トルク']
+   ],
+   inp: 'F、v、減速比 G、動半径 Rw、ギア効率 ηg、極対数 p', outp: 'モータートルク Tm、角速度 ωm、電気周波数 fe',
+   note: '<b>前提：</b>タイヤの滑り（スリップ率）は車速に含めず、ωm は車速から計算します。',
+   up: ['一定の効率', 'ギア損失マップ（トルク・回転数・油温）', '実測トルク（CAN）に置き換え', '—'] },
+ { id: 's3', n: '3', title: '電池 → DC 電圧', short: 'Vdc・SOC',
+   model: 'OCV(SOC) と内部抵抗 1 個の等価回路です。1 ステップ前の DC 電力から電池電流を解きます。',
+   eqs: [
+     [String.raw`V_{dc} = \mathrm{OCV}(\mathrm{SOC}) - R_i I_b,\qquad P_{dc} = V_{dc} I_b`, '等価回路'],
+     [String.raw`I_b = \frac{\mathrm{OCV} - \sqrt{\mathrm{OCV}^2 - 4 R_i P_{dc}}}{2 R_i}`, 'P_dc は 1 ステップ前の値'],
+     [String.raw`\mathrm{SOC}[k+1] = \mathrm{SOC}[k] - \frac{P_{dc}\,\Delta t}{E_{cap}}`, 'SOC の更新']
+   ],
+   inp: 'OCV–SOC 表、内部抵抗 Ri、容量 Ecap、SOC 初期値', outp: 'DC 電圧 Vdc、電池電流 Ib、SOC',
+   note: '<b>前提：</b>電池の電流・電力制限は入れていません（走行データの側で制限されている前提）。',
+   up: ['公称・最小・最大の 3 点', 'RC 1–2 段の等価回路＋温度依存', 'BMS の制限を反映', '劣化後（EOL）・低温'] },
+ { id: 's4', n: '4', title: 'モーター（IPMSM dq モデル）', short: '相電流・変調率・力率',
+   model: '線形インダクタンスの dq モデルです。id を 0 → −Imax の範囲で探索し、要求トルクを出す iq を求め、電圧・電流の制限内で電流が最小になる点を選びます（MTPA。電圧制限が効く回転域では、自動的に弱め界磁になります）。',
+   eqs: [
+     [String.raw`v_d = R_s i_d - \omega_e L_q i_q,\qquad v_q = R_s i_q + \omega_e\left(L_d i_d + \psi_m\right)`, '電圧方程式（定常）'],
+     [String.raw`T_m = \tfrac{3}{2}\,p\left[\psi_m i_q + (L_d - L_q)\, i_d i_q\right]`, 'トルク'],
+     [String.raw`\sqrt{v_d^2+v_q^2} \le k_v \frac{V_{dc}}{\sqrt{3}},\qquad \sqrt{i_d^2+i_q^2} \le I_{max}`, '制約（k_v = 0.95）'],
+     [String.raw`\hat I = \sqrt{i_d^2+i_q^2},\quad M = \frac{\hat V}{V_{dc}/2},\quad \varphi = \angle \mathbf v - \angle \mathbf i`, '素子計算への出力'],
+     [String.raw`P_{ac} = \tfrac{3}{2}\left(v_d i_d + v_q i_q\right) + k_h f_e + k_e f_e^2`, 'インバーター出力（鉄損込み）']
+   ],
+   inp: 'Tm、ωm、Vdc、p、ψm、Ld、Lq、Rs、Imax、鉄損係数', outp: '相電流ピーク Î、変調率 M、力率角 φ、交流電力 Pac',
+   note: '<b>前提：</b>磁気飽和・交差結合・磁石温度は無視しています。制御の LUT ではなく、理想の最小電流点を使っています。',
+   up: ['定数の dq モデル', String.raw`磁束マップ ψd(id,iq)・ψq(id,iq)：vd = Rs·id − ωe·ψq、vq = Rs·iq + ωe·ψd、T = 1.5p(ψd·iq − ψq·id)`, '実機 ECU の電流指令 LUT', '磁石温度補正 ψm(T)・ばらつき'] },
+ { id: 's5', n: '5', title: '変調・相電流の波形', short: '電気角 1 周期を 72 点',
+   model: '連続 PWM の正弦波デューティ近似です。上アームのスイッチ位置について、電気角 1 周期を 72 点に分けて瞬時の電流とデューティを作ります。下アームは半周期ずれた同じ波形なので、平均損失は同じです。',
+   eqs: [
+     [String.raw`i(\theta) = \hat I \sin\theta`, '相電流'],
+     [String.raw`d(\theta) = \tfrac12\left[1 + M \sin(\theta + \varphi)\right],\quad 0 \le d \le 1`, '上アームのデューティ（M > 1 はクリップ）']
+   ],
+   inp: 'Î、M、φ', outp: '瞬時電流 i(θ)、デューティ d(θ)',
+   note: '<b>前提：</b>電流リップル（PWM 周期内の電流の上下）は無視しています。SVPWM の零相電圧の注入は入っていません。',
+   up: ['正弦波デューティ', String.raw`SVPWM：d = ½[1 + M·sin(θ+φ) + v0]（零相 v0 = −½(max + min)）、DPWM：60° ずつ上下にクランプ`, '実機の変調・デッドタイム補償', '—'] },
+ { id: 's6', n: '6', title: '素子損失', short: '導通＋スイッチング',
+   model: '瞬時の電流・デューティ・Tj から損失を計算し、1 周期で平均します。Tj は 1 ステップ前の値を使います（電熱連成）。',
+   eqs: [
+     [String.raw`p_{cond}^{SiC} = R_{ds}(T_j)\, i^2\, d`, 'SiC：チャネルは両方向に導通（同期整流）'],
+     [String.raw`p_{dead}^{SiC} = 2\, t_d\, f_{sw}\, V_{sd}\, |i| \quad (i<0)`, 'デッドタイム中のボディダイオード'],
+     [String.raw`p_{T}^{IGBT} = \left(V_{ce0}(T_j) + r_{ce}(T_j)\, i\right) i\, d \ (i>0),\qquad p_{D}^{IGBT} = \left(V_{f0} + r_d |i|\right)|i|\, d \ (i<0)`, 'IGBT とダイオードの導通損失'],
+     [String.raw`p_{sw} = f_{sw}\left[E_{on}(|i|) + E_{off}(|i|)\right] \ (i>0),\qquad p_{rr} = f_{sw}\, E_{rr}(|i|) \ (i<0)`, 'スイッチング損失'],
+     [String.raw`E(I,V,T_j) = E_{ref}\left(\frac{I}{I_{ref}}\right)^{k_i}\left(\frac{V}{V_{ref}}\right)^{k_v}\left[1 + tc\,(T_j - T_{ref})\right]`, 'データシート 1 点からのスケーリング'],
+     [String.raw`P = \frac{1}{N}\sum_{n=1}^{N} p(\theta_n),\qquad P_{inv} = 6\,(P_T + P_D)`, '周期平均とインバーター全体']
+   ],
+   inp: 'i(θ)、d(θ)、Vdc、fsw、Tj、素子データ（導通表・Esw 基準点・指数）', outp: 'スイッチ・ダイオードの損失波形 p(θ)、平均損失、内訳（導通・スイッチング）',
+   note: '<b>前提：</b>Esw は電流・電圧のべき乗で近似しています（データシート 1 点が基準）。主回路インダクタンス・Rg の違いは、Esw の基準値に含めて扱います。',
+   up: ['データシート 1 点＋指数', 'データシート曲線のフィット（電流・Rg・Tj の 2D 表）', 'DPT 実測の 3D 表 E(I, V, Tj) と端子間の導通表', 'max 値・経年ドリフト'] },
+ { id: 's7', n: '7', title: '熱回路（周期平均の Tj）', short: 'Foster 網',
+   model: 'データシート形式の Foster 網を、損失が一定とみなせる区間の厳密解で更新します（刻み幅によらず安定）。接合–ケースはチップごと、ケース–冷却水はそのスイッチ位置で共通です。',
+   eqs: [
+     [String.raw`Z_{th}(t) = \sum_i r_i\left(1 - e^{-t/\tau_i}\right)`, 'Foster 網'],
+     [String.raw`\Delta T_i[k] = \Delta T_i[k-1]\, e^{-\Delta t/\tau_i} + P\, r_i\left(1 - e^{-\Delta t/\tau_i}\right)`, '1 ステップの厳密な更新'],
+     [String.raw`T_{case} = T_{cool} + \sum_i \Delta T_i^{(ch)}(P_T + P_D),\qquad T_j = T_{case} + \sum_i \Delta T_i^{(jc)}(P_T)`, '経路の合成']
+   ],
+   inp: '平均損失 P、Foster 係数 r・τ（j-c・c-w）、冷却水温度', outp: '接合温度 Tj（周期平均）、ケース温度 Tcase',
+   note: '<b>注意：</b>Foster 網どうしを直列につなぐのは近似です。ケース温度の内部ノードには物理的な意味がありません。厳密には Cauer 網に変換してつなぎます。相どうし・チップどうしの熱干渉と、冷却水の温度上昇は入っていません。',
+   up: ['Rth(j-c)＋冷却器 Rth', String.raw`Cauer 網＋相互熱抵抗マトリクス Tj = Tcool + Z∗P、冷却器 Rth(Q) = R0·(Q/Q0)^−n、冷却水の温度上昇 ΔTw = P/(ṁ·cp)`, '構造関数から求めた実測の Cauer 網', '経年による Rth 増加・ばらつき'] },
+ { id: 's8', n: '8', title: '電気角周期内の温度リップル', short: 'Zth(jω) でピーク',
+   model: '1 周期の損失波形をフーリエ分解し、各高調波に熱インピーダンスをかけて周期内の Tj の上下を復元します（12 次まで）。出力周波数が 0.05 Hz 未満のときは準静的に扱い、最悪の位相（電気角）の瞬時損失 × 熱抵抗とします。',
+   eqs: [
+     [String.raw`p(\theta) = P_0 + \sum_{k=1}^{12} 2\,\mathrm{Re}\left\{P_k e^{jk\theta}\right\}`, '損失波形の分解'],
+     [String.raw`Z_{th}(j\omega) = \sum_i \frac{r_i}{1 + j\omega\tau_i}`, 'Foster 網の周波数応答'],
+     [String.raw`\Delta T_j(\theta) = \sum_{k} 2\,\mathrm{Re}\left\{P_k\, Z_{th}(jk\omega_e)\, e^{jk\theta}\right\},\qquad T_{j,peak} = T_j + \max_\theta \Delta T_j(\theta)`, '周期内のピーク'],
+     [String.raw`f_e < 0.05\ \mathrm{Hz}:\quad \Delta T_j = \max_\theta\left(p(\theta) - P_0\right) R_{th}`, '停止保持など（準静的）']
+   ],
+   inp: '損失波形 p(θ)、電気周波数 fe、Foster 係数', outp: '周期内の最高温度 Tj,peak',
+   note: '<b>前提：</b>周期内のピークは評価だけに使い、平均損失の計算（電熱連成）には戻していません。寿命の計数にも、周期平均の Tj を使います。',
+   up: ['停止保持・低速の条件だけ確認', '全走行で評価', '実機の低速時制御（fsw 低減など）を反映', '—'] },
+ { id: 's9', n: '9', title: '寿命（パワーサイクル）', short: 'レインフロー＋Bayerer',
+   model: '周期平均の Tj の時系列を、レインフロー法（ASTM E1049）でサイクルに分解します（ΔTj < 2 K は無視）。サイクルごとに寿命式で破断までの回数を出し、Miner 則で足し合わせます。',
+   eqs: [
+     [String.raw`N_f = A\,\Delta T_j^{\beta_1} \exp\!\left(\frac{\beta_2}{T_{j,min} + 273}\right) t_{on}^{\beta_3}\, I^{\beta_4}\, V^{\beta_5}\, D^{\beta_6}`, 'Bayerer（CIPS 2008）'],
+     [String.raw`\begin{gathered} A = 9.34\times10^{14},\ \beta_1 = -4.416,\ \beta_2 = 1285,\ \beta_3 = -0.463 \\ \beta_4 = -0.716,\ \beta_5 = -0.761,\ \beta_6 = -0.5 \end{gathered}`, '文献の係数（Si IGBT モジュール）'],
+     [String.raw`D = \sum_i \frac{n_i}{N_{f,i}},\qquad \text{寿命（走行回数）} = \frac{1}{D}`, 'Miner 則']
+   ],
+   inp: 'Tj(t)、ボンドワイヤ 1 本あたりの電流 I、耐圧/100 V、ワイヤ径 D [µm]', outp: '1 走行あたりの寿命消費 D、サイクルの分布',
+   note: '<b>注意：</b>係数は Si IGBT モジュールの文献値で、SiC や焼結・銅ワイヤには当てはまりません。<b>相対比較専用</b>です。ton はサイクル周期の 1/2 としています。',
+   up: ['文献の式で相対比較', 'メーカーの寿命曲線', '自社試験で係数を合わせる', 'ワイブル分布・モンテカルロで信頼度付き'] },
+ { id: 's10', n: '10', title: '集計', short: '効率・損失・判定',
+   model: '時系列を積分して、効率・損失エネルギー・最高温度・寿命消費をまとめます。',
+   eqs: [
+     [String.raw`\eta_{mot} = \frac{\int_{P_{ac}>0} P_{ac}\,dt}{\int_{P_{ac}>0} (P_{ac} + P_{inv})\,dt},\qquad \eta_{reg} = \frac{\int_{P_{ac}<0} (|P_{ac}| - P_{inv})\,dt}{\int_{P_{ac}<0} |P_{ac}|\,dt}`, 'インバーター効率（エネルギー基準）'],
+     [String.raw`E_{loss} = \int P_{inv}\,dt,\qquad P_{dc} = P_{ac} + P_{inv}`, '損失エネルギーと電池側電力']
+   ],
+   inp: '全ステップの記録', outp: 'summary.json（効率、損失 Wh、Tj 最高、余裕、寿命消費、成立しなかった割合）',
+   note: '<b>判定：</b>Tj,peak と Tj,max（175 °C）の差を余裕として出します。モーターの電圧・電流制限で要求トルクを出せなかった割合も記録します。',
+   up: ['Tj の余裕と損失の比較', '効率マップ・ミッションごとの比較', '実測との差の表示・係数のフィット', '統計（ワースト・分布）'] }
+];
+const FUTURE = [
+  [String.raw`I_{C,rms} = I_{N,rms}\sqrt{2M\left[\frac{\sqrt3}{4\pi} + \cos^2\varphi\left(\frac{\sqrt3}{\pi} - \frac{9}{16}M\right)\right]}`, 'DC リンクコンデンサのリップル電流（Kolar らの式。M の定義は原典で要確認）'],
+  [String.raw`\Delta I_{pp} \approx \frac{V_{dc}}{4\,L\,f_{sw}}`, '電流リップルの目安（ハーフブリッジの最大値。三相・変調方式で係数が変わる）'],
+  [String.raw`T_{j,i}(t) = T_{cool} + \sum_j \int_0^t P_j(t')\,\frac{dZ_{ij}}{dt}(t-t')\,dt'`, '相互熱インピーダンスによる熱干渉（Z_ij は FEA または実測）'],
+  [String.raw`R_{th,cw}(Q) = R_0\left(\frac{Q}{Q_0}\right)^{-n},\qquad \Delta T_w = \frac{P_{tot}}{\dot m\, c_p}`, '冷却器の流量依存（n は 0.3–0.8 程度が目安）と、冷却水の温度上昇'],
+  [String.raw`\psi_m(T_{mag}) = \psi_{m0}\left[1 + \alpha\,(T_{mag} - T_0)\right],\quad \alpha \approx -0.1\,\%/\mathrm{K}`, '磁石温度の影響（ネオジム磁石の目安）'],
+  [String.raw`P_{sw}^{DPWM} \approx \tfrac{2}{3}\,P_{sw}^{SVPWM}\ \text{（クランプ位置と力率によっては最大で約半分）}`, '2 相変調によるスイッチング損失の低減']
+];
+
+/* ---------------------------------------------------------------- state */
+const st = { phase: 1, cat: 'all', mustOnly: false, q: '' };
+let have = {};
+try { have = JSON.parse(localStorage.getItem('invguide.have') || '{}') || {}; } catch (e) { have = {}; }
+try { const s = JSON.parse(localStorage.getItem('invguide.ui') || '{}'); if (s.phase) st.phase = s.phase; } catch (e) {}
+const saveHave = () => { try { localStorage.setItem('invguide.have', JSON.stringify(have)); } catch (e) {} };
+const saveUi = () => { try { localStorage.setItem('invguide.ui', JSON.stringify({ phase: st.phase })); } catch (e) {} };
+
+/* ---------------------------------------------------------------- helpers */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const allItems = () => CATS.flatMap(c => c.items.map(it => ({ ...it, cat: c })));
+const tex = (s, display = true) => {
+  if (window.katex) { try { return katex.renderToString(s, { output: 'mathml', displayMode: display, throwOnError: false, strict: false }); } catch (e) {} }
+  return '<span class="texsrc">' + esc(s) + '</span>';
+};
+const needCount = ph => allItems().filter(it => it.need[ph - 1] === 2);
+const haveKey = (it, ph) => it.id + '@' + ph;
+const mark = n => n === 2 ? '●' : n === 1 ? '○' : '–';
+
+/* ---------------------------------------------------------------- views */
+function phaseCards() {
+  return '<div class="phases" role="group" aria-label="設計フェーズ">' + PHASES.map(p => {
+    const req = needCount(p.id); const got = req.filter(it => have[haveKey(it, p.id)]).length;
+    return `<button type="button" class="phase ph${p.id}" data-phase="${p.id}" aria-pressed="${st.phase === p.id}">
+      <span class="ph-name">${p.name}</span><span class="ph-when">${p.when}</span>
+      <span class="ph-acc">${p.acc}</span>
+      <span class="ph-prog tabular">必須 ${req.length} 項目のうち入手済み ${got}</span>
+      <span class="bar"><i style="width:${req.length ? got / req.length * 100 : 0}%"></i></span></button>`;
+  }).join('') + '</div>';
+}
+function brief(p) {
+  return `<section class="brief ph${p.id}" aria-label="${p.name}の概要">
+    <p class="goal">${esc(p.goal)}</p>
+    <div class="kv"><b>主な情報源</b><span>${esc(p.src)}</span></div>
+    <div class="kv"><b>モデルの粒度</b><span>${esc(p.model)}</span></div>
+    <div class="kv"><b>精度の目安</b><span>${esc(p.acc)}（一般的な目安。社内基準に合わせて調整）</span></div>
+    <div class="kv"><b>成果物</b><span>${esc(p.out)}</span></div></section>`;
+}
+function viewList() {
+  const p = PHASES[st.phase - 1]; const q = st.q.trim().toLowerCase();
+  const chips = [['all', 'すべて'], ...CATS.map(c => [c.id, c.name])].map(([id, nm]) =>
+    `<button type="button" class="chip" data-cat="${id}" aria-pressed="${st.cat === id}">${esc(nm)}</button>`).join('');
+  let body = '';
+  for (const c of CATS) {
+    if (st.cat !== 'all' && st.cat !== c.id) continue;
+    const items = c.items.filter(it => {
+      const n = it.need[p.id - 1];
+      if (n === 0) return false; if (st.mustOnly && n < 2) return false;
+      if (q && !(it.name + it.what + it.why + it.p.join('') + it.src).toLowerCase().includes(q)) return false;
+      return true;
+    }).sort((a, b) => b.need[p.id - 1] - a.need[p.id - 1]);
+    if (!items.length) continue;
+    body += `<section class="cat ph${p.id}"><div class="cat-head"><h3>${esc(c.name)}</h3>
+      <p class="sum"><b>${p.name}：</b>${esc(c.sum[p.id - 1])}</p></div>` + items.map(it => {
+      const n = it.need[p.id - 1]; const k = haveKey(it, p.id); const done = !!have[k];
+      return `<div class="item${done ? ' done' : ''}">
+        <input type="checkbox" id="chk-${k}" data-have="${k}" ${done ? 'checked' : ''} aria-label="${esc(it.name)}を入手済みにする">
+        <div class="row1"><label class="name" for="chk-${k}">${esc(it.name)}</label><span class="need n${n}">${NEED[n]}</span></div>
+        <p class="what" style="grid-column:2">${esc(it.what)}</p>
+        <p class="now">${esc(it.p[p.id - 1])}</p>
+        <div class="meta">${it.out.map(o => `<span class="tag">${OUTS[o]}</span>`).join('')}<span class="ev ${it.ev}" title="${esc(it.evn)}">evinv：${EVS[it.ev]}</span></div>
+        <details><summary>なぜ必要か・入手元・ほかのフェーズでは</summary>
+          <p class="why">${esc(it.why)}</p>
+          <p class="note"><b>入手元：</b>${esc(it.src)}　<b>evinv：</b>${esc(it.evn)}</p>
+          <div class="steps4">${PHASES.map((pp, i) => `<div class="ph${pp.id}${pp.id === p.id ? ' cur' : ''}"><b>${pp.name}　${mark(it.need[i])} ${NEED[it.need[i]]}</b>${esc(it.p[i])}</div>`).join('')}</div>
+        </details></div>`;
+    }).join('') + '</section>';
+  }
+  if (!body) body = '<p class="empty">条件に合う項目がありません。検索語やカテゴリの絞り込みを外してください。</p>';
+  return phaseCards() + brief(p) +
+    `<div class="filters">${chips}</div>
+     <div class="filters"><input class="search" id="q" type="search" placeholder="項目を検索（例：Zth、Esw、冷却水）" value="${esc(st.q)}">
+     <label class="toggle"><input type="checkbox" id="must" ${st.mustOnly ? 'checked' : ''}> 必須だけ表示</label></div>
+     <p class="legend"><span><span class="need n2 ph${p.id}">必須</span> このフェーズで揃える</span><span><span class="need n1 ph${p.id}">推奨</span> あれば精度が上がる</span><span>チェックはこのブラウザだけに保存されます</span></p>` + body;
+}
+function viewMatrix() {
+  let rows = '';
+  for (const c of CATS) {
+    rows += `<tr class="grp"><th colspan="6" class="sticky1">${esc(c.name)}</th></tr>`;
+    rows += c.items.map(it => `<tr><th class="sticky1" scope="row">${esc(it.name)}<div class="muted" style="font-weight:400;font-size:12px">${esc(it.what)}</div></th>` +
+      PHASES.map((p, i) => `<td class="c ph${p.id}"><span class="mk m${it.need[i]}">${mark(it.need[i])}</span>${esc(it.p[i])}</td>`).join('') +
+      `<td><span class="ev ${it.ev}">${EVS[it.ev]}</span><div class="muted" style="font-size:12px">${esc(it.evn)}</div></td></tr>`).join('');
+  }
+  return `<div class="section-title"><h2>比較マトリクス：項目 × 設計フェーズ</h2>
+    <p class="muted">● 必須、○ 推奨、– 不要。各セルは、そのフェーズで用意する情報のレベルです。右端は evinv（このツール）での対応状況です。</p></div>
+    <div class="scroll"><table class="mx"><thead><tr><th class="sticky1" style="width:20%">項目</th>${PHASES.map(p => `<th class="ph ph${p.id}">${p.name}<div class="muted" style="font-weight:400">${p.when}</div></th>`).join('')}<th>evinv</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function flowHtml() {
+  return '<div class="flow">' + STEPS.map(s => `<a href="#${s.id}" data-jump="${s.id}"><span class="n">STEP ${s.n}</span><span class="t">${esc(s.title)}</span><span class="s">${esc(s.short)}</span></a>`).join('') + '</div>';
+}
+function stepHtml(s) {
+  return `<section class="step" id="${s.id}"><div class="step-head"><span class="n">STEP ${s.n}</span><h3>${esc(s.title)}</h3></div>
+    <p class="model"><b>モデル：</b>${esc(s.model)}</p>
+    <div class="eqs">${s.eqs.map(([t, l]) => `<div class="eq"><div>${tex(t)}</div><div class="lbl">${esc(l)}</div></div>`).join('')}</div>
+    <div class="io"><div><b>入力</b>${esc(s.inp)}</div><div><b>出力</b>${esc(s.outp)}</div></div>
+    <p class="note">${s.note}</p>
+    <div class="steps4">${PHASES.map((p, i) => `<div class="ph${p.id}"><b>${p.name}</b>${esc(s.up[i])}</div>`).join('')}</div></section>`;
+}
+function viewLogic() {
+  return `<div class="section-title"><h2>計算ロジック・数式・モデル</h2>
+    <p class="muted">evinv が 1 ステップ（Δt = 10 ms）ごとに行う計算を、STEP 1–10 の順に並べています。各 STEP の下の 4 マスは、設計フェーズが進んだときにモデルをどう高度化するかを示します。</p></div>
+    ${flowHtml()}
+    <p class="loopnote"><b>1 ステップの順番：</b>(1) 1 ステップ前の DC 電力から電池電圧 → (2) モーター動作点 → (3) 電気角 1 周期の電流・デューティ → (4) 損失（Tj は 1 ステップ前の値）→ (5) 熱回路を Δt 進める → (6) 周期内のピーク。全ステップの後に、レインフロー・寿命・集計を行います。</p>
+    ${STEPS.map(stepHtml).join('')}
+    <section class="step"><div class="step-head"><span class="n">NEXT</span><h3>今後追加する式（ベース設計以降で使う）</h3></div>
+    <div class="eqs">${FUTURE.map(([t, l]) => `<div class="eq"><div>${tex(t)}</div><div class="lbl">${esc(l)}</div></div>`).join('')}</div>
+    <p class="note">係数の値（n、α など）は一般的な目安です。実際の設計値は、冷却器・磁石材料のデータで置き換えてください。</p></section>`;
+}
+function viewSummary(pdf) {
+  const ov = `<div class="scroll"><table class="ov"><thead><tr><th></th>${PHASES.map(p => `<th class="ph${p.id}" style="color:var(--pc)">${p.name}<div class="muted" style="font-size:12px;font-weight:400;font-family:var(--f-body)">${p.when}</div></th>`).join('')}</tr></thead><tbody>
+    ${[['目的', 'goal'], ['主な情報源', 'src'], ['モデルの粒度', 'model'], ['精度の目安', 'acc'], ['成果物', 'out']].map(([l, k]) => `<tr><th scope="row">${l}</th>${PHASES.map(p => `<td>${esc(p[k])}</td>`).join('')}</tr>`).join('')}
+    <tr><th scope="row">必須の項目数</th>${PHASES.map(p => `<td class="tabular">${needCount(p.id).length} / ${allItems().length}</td>`).join('')}</tr>
+    </tbody></table></div>`;
+  const cm = `<div class="scroll"><table class="ov"><thead><tr><th>分類</th>${PHASES.map(p => `<th class="ph${p.id}" style="color:var(--pc)">${p.name}</th>`).join('')}</tr></thead><tbody>
+    ${CATS.map(c => `<tr><th scope="row">${esc(c.name)}</th>${c.sum.map(s => `<td>${esc(s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const nt = `<div class="scroll"><table class="need-tbl"><thead><tr><th>分類</th><th>項目</th>${PHASES.map(p => `<th class="ph${p.id}" style="color:var(--pc);text-align:center">${p.name}</th>`).join('')}<th>evinv</th></tr></thead><tbody>
+    ${CATS.map(c => c.items.map((it, j) => `<tr>${j === 0 ? `<th scope="rowgroup" rowspan="${c.items.length}">${esc(c.name)}</th>` : ''}<td>${esc(it.name)}</td>${it.need.map((n, i) => `<td class="m ph${i + 1}"><span class="mk m${n}">${mark(n)}</span></td>`).join('')}<td><span class="ev ${it.ev}">${EVS[it.ev]}</span></td></tr>`).join('')).join('')}</tbody></table></div>`;
+  return `${pdf ? '<div class="pdf-only"><p class="eyebrow">付録</p><h2 style="font-size:17pt">付録 A　設計フェーズ別の入力情報と計算ロジック（まとめ）</h2><p class="muted">詳細版（項目ごとの説明・入手元・チェックリスト）はブラウザ版 <code>inverter/docs/design_guide.html</code> にあります。</p></div>' : ''}
+    <div class="caution"><b>この整理について：</b>フェーズの区切り（A・B・C サンプル）と精度の目安は、一般的な車載開発の流れを想定した例です。会社・プロジェクトの基準に合わせて読み替えてください。</div>
+    <div class="section-title"><h2>A-1　設計フェーズと情報のレベル</h2></div>${ov}
+    <div class="section-title${pdf ? ' pb' : ''}"><h2>A-2　分類ごとの情報レベル</h2><p class="muted">各セルは、そのフェーズで入れる情報の粒度の要約です。</p></div>${cm}
+    <div class="section-title${pdf ? ' pb' : ''}"><h2>A-3　項目ごとの必要度</h2><p class="muted">● 必須、○ 推奨、– 不要。evinv は現在のツールでの対応状況です。</p></div>${nt}`;
+}
+function viewPdf() {
+  return viewSummary(true) + `<div class="pb"></div><div class="section-title"><h2>A-4　計算ロジック・数式・モデル</h2>
+    <p class="muted">1 ステップ（Δt = 10 ms）ごとの計算を STEP 1–10 の順に示します。下段の 4 マスは、フェーズごとのモデルの高度化です。</p></div>
+    ${flowHtml()}${STEPS.map(stepHtml).join('')}
+    <section class="step"><div class="step-head"><span class="n">NEXT</span><h3>今後追加する式</h3></div>
+    <div class="eqs">${FUTURE.map(([t, l]) => `<div class="eq"><div>${tex(t)}</div><div class="lbl">${esc(l)}</div></div>`).join('')}</div>
+    <p class="note">係数の値は一般的な目安です。</p></section>`;
+}
+
+/* ---------------------------------------------------------------- router and events */
+const VIEWS = { list: viewList, matrix: viewMatrix, logic: viewLogic, summary: () => viewSummary(false), pdf: viewPdf };
+const app = document.getElementById('app');
+function currentView() {
+  const h = location.hash.slice(1);
+  if (VIEWS[h]) return h;
+  if (STEPS.some(s => s.id === h)) return 'logic';
+  return 'list';
+}
+function render(keepFocus) {
+  const v = currentView();
+  document.body.classList.toggle('pdf', v === 'pdf');
+  document.querySelectorAll('.tabs a').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  app.innerHTML = VIEWS[v]();
+  const h = location.hash.slice(1);
+  if (STEPS.some(s => s.id === h)) { const el = document.getElementById(h); if (el) el.scrollIntoView(); }
+  if (keepFocus) { const q = document.getElementById('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+}
+app.addEventListener('click', e => {
+  const ph = e.target.closest('[data-phase]'); if (ph) { st.phase = +ph.dataset.phase; saveUi(); render(); return; }
+  const ct = e.target.closest('[data-cat]'); if (ct) { st.cat = ct.dataset.cat; render(); return; }
+  const j = e.target.closest('[data-jump]'); if (j) { e.preventDefault(); const el = document.getElementById(j.dataset.jump); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
+});
+app.addEventListener('change', e => {
+  if (e.target.dataset.have) {
+    const k = e.target.dataset.have; if (e.target.checked) have[k] = 1; else delete have[k]; saveHave();
+    e.target.closest('.item').classList.toggle('done', e.target.checked);
+    const pc = app.querySelector('.phases'); if (pc) pc.outerHTML = phaseCards();
+    return;
+  }
+  if (e.target.id === 'must') { st.mustOnly = e.target.checked; render(); }
+});
+app.addEventListener('input', e => { if (e.target.id === 'q') { st.q = e.target.value; render(true); } });
+window.addEventListener('hashchange', () => render());
+render();
+</script>

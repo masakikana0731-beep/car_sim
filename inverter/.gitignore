@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+out/*.csv
+*.egg-info/
+.venv/
+out_*/
+sweep_*/

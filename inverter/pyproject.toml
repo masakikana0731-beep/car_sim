@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evinv"
+version = "0.3.0"
+description = "EV traction-inverter loss / thermal / lifetime analysis driven by vehicle missions (with DC-link capacitor)"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22", "matplotlib>=3.5", "pyyaml>=6"]
+
+[project.optional-dependencies]
+mat = ["scipy>=1.8"]
+mdf = ["asammdf>=7"]
+fmu = ["fmpy>=0.3"]
+pdf = ["playwright>=1.40"]
+dev = ["pytest>=7"]
+all = ["scipy>=1.8", "asammdf>=7", "fmpy>=0.3", "pytest>=7"]
+
+[project.scripts]
+evinv = "evinv.cli:main"
+
+[tool.setuptools]
+packages = ["evinv"]

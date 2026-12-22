@@ -1,0 +1,65 @@
+$ Representative MF 5.2 coefficient set for a 215/40R18-class summer sport tyre.
+$ NOT MEASURED DATA. Values were chosen to give plausible characteristics for teaching / method development:
+$   peak friction ~1.15 (lateral) / ~1.20 (longitudinal) at FNOMIN, load sensitivity -10 %/100 % load,
+$   cornering stiffness ~ 17-18 /rad x Fz at FNOMIN, peak slip angle ~7-8 deg, longitudinal slip stiffness ~ 26 x Fz, peak slip ratio ~0.1.
+$ For research results, replace with a file fitted to measured data (e.g. supplier .tir or TTC-fitted data).
+$ Sign convention: see vdyn/tire.py (positive slip angle -> positive Fy).
+[DIMENSION]
+UNLOADED_RADIUS          = 0.318
+WIDTH                    = 0.215
+[VERTICAL]
+FNOMIN                   = 4000
+VERTICAL_STIFFNESS       = 260000
+VERTICAL_DAMPING         = 200
+[TRANSIENT]
+RELAX_LAT                = 0.45
+RELAX_LONG               = 0.15
+[LONGITUDINAL_COEFFICIENTS]
+PCX1 = 1.65
+PDX1 = 1.20
+PDX2 = -0.08
+PDX3 = 0.0
+PEX1 = -0.60
+PEX2 = 0.0
+PEX3 = 0.0
+PEX4 = 0.0
+PKX1 = 26.0
+PKX2 = 0.0
+PKX3 = 0.20
+PHX1 = 0.0
+PVX1 = 0.0
+RBX1 = 12.0
+RBX2 = 10.0
+RCX1 = 1.0
+REX1 = 0.0
+RHX1 = 0.0
+[LATERAL_COEFFICIENTS]
+PCY1 = 1.45
+PDY1 = 1.15
+PDY2 = -0.10
+PDY3 = 1.0
+PEY1 = -0.80
+PEY2 = 0.10
+PEY3 = 0.0
+PKY1 = 21.0
+PKY2 = 1.80
+PKY3 = 0.20
+PHY1 = 0.0
+PHY3 = 0.0
+PVY1 = 0.0
+PVY3 = 1.20
+RBY1 = 10.0
+RBY2 = 8.0
+RBY3 = 0.0
+RCY1 = 1.0
+REY1 = 0.0
+RHY1 = 0.0
+RVY1 = 0.0
+[ALIGNING_COEFFICIENTS]
+QBZ1 = 8.0
+QCZ1 = 1.20
+QDZ1 = 0.10
+QEZ1 = -2.0
+QHZ1 = 0.0
+[ROLLING_COEFFICIENTS]
+QSY1 = 0.010

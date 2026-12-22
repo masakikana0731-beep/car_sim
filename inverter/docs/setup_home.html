@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>家の PC で組む無料シミュレーション環境</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 13mm 13mm 14mm; }
+  :root { --ink:#1d2330; --mute:#5b6475; --line:#d9dee8; --acc:#0c6b66; --acc2:#e3f2f0; --warn:#fff4e5; --warnline:#e8a33d; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Noto Sans JP', sans-serif; color: var(--ink); background: #fff; font-size: 9.8pt; line-height: 1.6; margin: 0; }
+  h1 { font-size: 18pt; margin: 0 0 1.5mm; }
+  h2 { font-size: 13pt; margin: 6mm 0 2.5mm; padding-bottom: 1mm; border-bottom: 2px solid var(--acc); }
+  h3 { font-size: 10.8pt; margin: 4mm 0 1.5mm; color: var(--acc); }
+  p { margin: 1.4mm 0; } .sub { color: var(--mute); }
+  .warn { background: var(--warn); border-left: 4px solid var(--warnline); padding: 2.2mm 4mm; margin: 3mm 0; font-size: 9pt; }
+  .key { border: 1px solid var(--line); border-radius: 2mm; padding: 2mm 3.5mm; background: #fafbfd; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.6pt; margin: 2mm 0; }
+  th, td { border: 1px solid var(--line); padding: 1mm 1.8mm; text-align: left; vertical-align: top; }
+  thead th { background: #eef3f2; } tbody th { background: #f6f8f8; font-weight: 500; }
+  pre { background: #1e2a2e; color: #e6efed; border-radius: 2mm; padding: 2.5mm 3.5mm; font-size: 8.6pt; line-height: 1.5; white-space: pre-wrap; margin: 1.5mm 0 2.5mm; }
+  code { font-size: 8.6pt; background: #f1f3f7; padding: 0 1mm; border-radius: 1mm; }
+  pre code { background: none; padding: 0; }
+  .c { color: #8fd3c8; }
+  ol, ul { margin: 1mm 0 1mm 5mm; padding-left: 3mm; } li { margin: .8mm 0; }
+  .pb { page-break-before: always; }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 2mm; align-items: center; margin: 3mm 0; }
+  .flow .b { border: 1.5px solid var(--acc); border-radius: 2mm; padding: 2mm; background: var(--acc2); font-size: 8.4pt; line-height: 1.45; }
+  .flow .b b { display: block; color: var(--acc); }
+  .flow .a { color: var(--acc); font-weight: 700; }
+  .must { color: #b3261e; font-weight: 700; } .opt { color: var(--mute); }
+</style>
+</head>
+<body>
+<h1>家の PC で組む無料シミュレーション環境</h1>
+<p class="sub">evinv（インバーターの損失・熱・寿命）を中心に、無料ツールだけで「走行 → インバーター → 熱・寿命 → レポート」を回す構成と手順です。2026-11-29</p>
+
+<div class="warn"><b>確認済みの範囲：</b>evinv の PC 版（コマンド・設計ファイル・取り込み・ブラウザ画面）は、こちらの Linux 環境でインストールから実行まで確認しました。テストは 20 件通っています。Windows・Mac での動作と、外部ツール（OpenModelica・LTspice・FEMM など）との組み合わせは、<b>まだ試していません</b>。外部ツールのライセンスや配布元は変わることがあるので、入れる前に公式サイトで確認してください。</div>
+
+<h2>1. 全体の構成（すべて無料）</h2>
+<div class="flow">
+  <div class="b"><b>走行をつくる</b>ブラウザ版の車両シミュレータ（同梱）、研究用 14 自由度モデル vdyn（同梱）、WLTC（同梱）、OpenModelica（任意）、実車の CAN ログ（asammdf）</div><div class="a">→</div>
+  <div class="b"><b>インバーターを計算する</b>evinv（Python）：モーター・素子損失・Tj・寿命・DC リンクコンデンサ。設計ファイルで案を比べる</div><div class="a">→</div>
+  <div class="b"><b>見る・まとめる</b>HTML レポート、CSV（Excel・LibreOffice）、ブラウザの寿命シミュレータ（evinv web）</div>
+</div>
+<table>
+  <thead><tr><th style="width:17%">役割</th><th style="width:20%">ツール</th><th>使いどころ</th><th style="width:9%">必要度</th></tr></thead>
+  <tbody>
+  <tr><th>計算の土台</th><td>Python 3.10 以降</td><td>evinv と vdyn を動かす</td><td class="must">必須</td></tr>
+  <tr><th>本体</th><td>evinv（このリポジトリ）</td><td>損失・熱・寿命・コンデンサの計算、レポート、比較、スイープ、取り込み</td><td class="must">必須</td></tr>
+  <tr><th>取得・更新</th><td>Git</td><td>リポジトリの取得と更新（ZIP のダウンロードでも可）</td><td>推奨</td></tr>
+  <tr><th>編集</th><td>VS Code</td><td>設計ファイル（YAML）・JSON・Python の編集</td><td>推奨</td></tr>
+  <tr><th>表計算</th><td>LibreOffice（または手元の Excel）</td><td>summary.csv・sweep.csv の集計・グラフ</td><td>推奨</td></tr>
+  <tr><th>車両の走行</th><td>ブラウザ版シミュレータ・vdyn（同梱）</td><td>サーキット・峠・全開、操舵・制動の詳細な車両運動</td><td>同梱</td></tr>
+  <tr><th>CAN ログ</th><td>asammdf（pip）</td><td>MDF4 ログの読み込み（GUI 版 <code>asammdf[gui]</code> でログの確認・変換も可）</td><td class="opt">任意</td></tr>
+  <tr><th>系のモデル</th><td>OpenModelica ＋ FMPy</td><td>冷却回路・電池・車両の 1D モデル。FMU で書き出して他ツールとつなぐ</td><td class="opt">任意</td></tr>
+  <tr><th>回路</th><td>LTspice または ngspice</td><td>ダブルパルス試験の回路で E<sub>sw</sub> の傾向を見る、サージの確認</td><td class="opt">任意</td></tr>
+  <tr><th>モーター</th><td>FEMM（Windows）</td><td>2D 磁界解析で L<sub>d</sub>・L<sub>q</sub>・ψ<sub>m</sub> や磁束マップを出す</td><td class="opt">任意</td></tr>
+  <tr><th>MATLAB 互換</th><td>GNU Octave</td><td>手持ちの .m スクリプトの流用</td><td class="opt">任意</td></tr>
+  <tr><th>3D 熱・流体</th><td>Elmer FEM、OpenFOAM</td><td>冷却器の R<sub>th</sub>(流量) を出す（重いので後回しでよい）</td><td class="opt">任意</td></tr>
+  </tbody>
+</table>
+
+<h2>2. 構築手順（Windows）</h2>
+<ol>
+  <li><b>Python を入れる：</b>python.org から Python 3.12 などを入れます。インストーラーの最初の画面で「Add python.exe to PATH」に<b>チェック</b>を入れてください。</li>
+  <li><b>Git を入れる：</b>git-scm.com から入れます（設定は初期値のままで可）。</li>
+  <li><b>リポジトリを取得する：</b>PowerShell を開いて次を実行します。非公開リポジトリなので、初回は GitHub へのログイン画面が出ます。成果物はブランチ <code>ccr-2f401f9d-dtbkqn</code> にあるので、それを指定します。</li>
+</ol>
+<pre><code><span class="c"># 作業フォルダへ移動して取得（ブランチを指定）</span>
+cd $HOME\Documents
+git clone https://github.com/masakikana0731-beep/car_sim.git
+cd car_sim\inverter
+
+<span class="c"># 専用の Python 環境（venv）を作って有効化</span>
+py -m venv .venv
+.venv\Scripts\Activate.ps1          <span class="c"># 失敗したら：Set-ExecutionPolicy -Scope CurrentUser RemoteSigned を一度実行</span>
+
+<span class="c"># evinv と任意の連携部品をまとめて入れる</span>
+pip install -e ".[all]"
+
+<span class="c"># 動作確認</span>
+evinv check
+python -m pytest tests -q            <span class="c"># 20 passed になれば OK</span></code></pre>
+<h3>Mac の場合</h3>
+<pre><code>cd ~/Documents
+git clone https://github.com/masakikana0731-beep/car_sim.git
+cd car_sim/inverter
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e ".[all]"
+evinv check</code></pre>
+<p>研究用の車両モデル vdyn も使う場合は、<code>car_sim/research</code> で <code>pip install -r requirements.txt</code> を実行してください。</p>
+
+<h2 class="pb">3. 使い方（いちばん短い流れ）</h2>
+<pre><code><span class="c"># 1) 自分用のプロジェクトを作る（design.yaml と、書き換え用の *_mine.json ができる）</span>
+evinv init myinv
+
+<span class="c"># 2) 計算してレポートを開く（案の比較・走行ごとの表・図・時系列 CSV）</span>
+evinv run myinv\design.yaml --open
+
+<span class="c"># 3) パラメータを振って一括計算（組み合わせをすべて計算 → sweep.csv）</span>
+evinv sweep myinv\design.yaml --set f_sw=5000,10000,20000 --set coolant_temp=55,65,75
+
+<span class="c"># 4) ブラウザの寿命シミュレータ・設計入力ガイドをこの PC で開く</span>
+evinv web</code></pre>
+<h3>設計ファイル（design.yaml）の中身</h3>
+<pre><code>name: SiC_10kHz
+vehicle: vehicle_model3_mine.json          <span class="c"># 自分のデータ（init で作ったコピーを書き換える）</span>
+device: sic_mosfet_mine.json
+capacitor: dclink_capacitor_mine.json
+f_sw: 10000
+coolant_temp: 65
+override:                                   <span class="c"># 値を 1 つだけ変える</span>
+  motor.I_max_peak: 800
+missions:                                   <span class="c"># 評価する走行</span>
+  - csv: builtin:okayama_lap_model3.csv
+  - wltc: [low, medium, high, extra_high]
+  - hill_hold: {grade: 0.30, duration: 5}
+  - mdf: {file: mylog.mf4, channels: {v: VehicleSpeed, motor_torque: EM_Tq}, units: {v: km/h}}
+compare:                                    <span class="c"># 一緒に比べる案（差分だけ）</span>
+  - {name: IGBT_10kHz, device: igbt_representative.json}
+  - {name: SiC_20kHz, f_sw: 20000}</code></pre>
+<p>出力は <code>out_（名前）/</code> にまとまります：<code>report.html</code>（表と図）、<code>summary.csv</code>（Excel でそのまま開ける）、<code>summary.json</code>、<code>timeseries/</code>（案 × 走行ごとの時系列 CSV、18 列）。<code>--pdf</code> を付けると PDF も作ります（<code>pip install playwright</code> と <code>playwright install chromium</code> が必要）。</p>
+
+<h2>4. 他のツールとのつなぎ方</h2>
+<table>
+  <thead><tr><th style="width:18%">つなぐもの</th><th>やり方</th><th style="width:12%">状態</th></tr></thead>
+  <tbody>
+  <tr><th>実車の CAN ログ（MDF4）</th><td><code>evinv import mdf log.mf4 --map v=VehicleSpeed:km/h --map motor_torque=EM_Tq -o run1.csv</code> → design.yaml の missions に <code>- csv: run1.csv</code>。モータートルクと回転数しかないログも、減速比・タイヤ半径で駆動力に換算します</td><td>実装・テスト済み</td></tr>
+  <tr><th>計測器・他ツールの CSV</th><td><code>evinv import csv data.csv --map t=Time --map v=Speed:km/h --map motor_torque=Tq</code>（区切りは , と ; を自動判別、単位は km/h・mph・kN・rad/s・% など）</td><td>実装・テスト済み</td></tr>
+  <tr><th>MATLAB・Octave の .mat</th><td><code>evinv import mat data.mat --map t=time --map v=speed --map wheel_force=Fx</code></td><td>実装済み</td></tr>
+  <tr><th>研究用モデル vdyn</th><td>vdyn の結果 CSV（<code>res.to_csv</code>）を <code>evinv import vdyn ramp.csv --driven RL,RR</code>。駆動輪の Fx を合計し、回生の上限を超える制動は摩擦ブレーキ扱い</td><td>実装・テスト済み</td></tr>
+  <tr><th>OpenModelica</th><td>車両・冷却系を OpenModelica で作り、結果を CSV で書き出して取り込む。FMU として直接つなぐ部分（FMPy）は次の拡張</td><td>CSV 経由で可</td></tr>
+  <tr><th>LTspice・ngspice</th><td>ダブルパルス試験の回路で E<sub>on</sub>・E<sub>off</sub> の電流依存を出し、素子 JSON の <code>E_ref</code>・<code>k_i</code>・<code>k_v</code> に入れる。回路の自動生成は次の拡張</td><td>手作業で可</td></tr>
+  <tr><th>FEMM</th><td>2D 磁界解析で L<sub>d</sub>・L<sub>q</sub>・ψ<sub>m</sub> を求め、モーター JSON に入れる。磁束マップの読み込みは次の拡張</td><td>手作業で可</td></tr>
+  <tr><th>Excel・LibreOffice</th><td>summary.csv・sweep.csv・timeseries をそのまま開く</td><td>可</td></tr>
+  </tbody>
+</table>
+
+<h2>5. つまずきやすいところ</h2>
+<ul>
+  <li><b>python が見つからない：</b>Python を入れ直し、「Add python.exe to PATH」にチェックを入れます。Windows では <code>py</code> コマンドでも動きます。</li>
+  <li><b>Activate.ps1 が実行できない：</b>PowerShell で <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> を一度実行します。</li>
+  <li><b>ブラウザツールが真っ白：</b>HTML ファイルを直接ダブルクリックすると、ブラウザの制限で計算部分が動きません。<code>evinv web</code> から開いてください。</li>
+  <li><b>図の日本語が □ になる：</b>evinv は Yu Gothic・Meiryo・Hiragino などを自動で探します。見つからない場合は日本語フォントを入れてください。</li>
+  <li><b>計算に時間がかかる：</b>1 走行（150 秒分）で 3〜10 秒です。案 × 走行が多いときは、まず <code>wltc: [low]</code> など短い走行で試してください。</li>
+</ul>
+
+<h2>6. この先の拡張（無料ツール連携）</h2>
+<ul>
+  <li><b>FMU の実行（FMPy）：</b>OpenModelica で作った冷却回路・電池の FMU を、evinv の時間ループの中で一緒に回します（冷却水温度の変化を連成）。</li>
+  <li><b>ngspice の自動ダブルパルス試験：</b>ゲート抵抗・寄生インダクタンスから E<sub>sw</sub> の表を作り、素子 JSON に書き込みます。</li>
+  <li><b>FEMM の磁束マップ：</b>pyfemm で磁束マップを自動計算し、モーターを LUT で計算します。</li>
+  <li><b>一括計算の高速化：</b>並列実行で、数百案のスイープや最適化に対応します。</li>
+</ul>
+<div class="key"><b>要点：</b>Python と Git を入れて <code>pip install -e ".[all]"</code> を実行すれば、<code>evinv init → run → sweep → web</code> の流れが家の PC で回ります。CAN ログ・CSV・.mat・vdyn からの取り込み口も付けました。OpenModelica・LTspice・FEMM は、今はファイル経由（CSV・JSON）で連携でき、直接連携は次の拡張です。</div>
+</body>
+</html>

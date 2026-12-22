@@ -1,0 +1,77 @@
+{
+  "_note": "Representative 1200 V SiC MOSFET switch position (several dies in parallel) for a ~400 V traction inverter. Values are typical-looking, NOT taken from a specific datasheet: replace with your device's datasheet / characterisation data.",
+  "name": "SiC MOSFET (representative)",
+  "type": "sic_mosfet",
+  "Rds_on": {
+    "Tj": [
+      25,
+      75,
+      125,
+      150,
+      175
+    ],
+    "val": [
+      0.0018,
+      0.0021,
+      0.00255,
+      0.0028,
+      0.00305
+    ]
+  },
+  "V_sd": 3.8,
+  "t_dead": 3e-07,
+  "switching": {
+    "on": {
+      "E_ref": 0.0075,
+      "I_ref": 400,
+      "V_ref": 400,
+      "Tj_ref": 150,
+      "k_i": 1.15,
+      "k_v": 1.3,
+      "tc": 0.001
+    },
+    "off": {
+      "E_ref": 0.0035,
+      "I_ref": 400,
+      "V_ref": 400,
+      "Tj_ref": 150,
+      "k_i": 0.85,
+      "k_v": 1.3,
+      "tc": 0.0
+    },
+    "rr": {
+      "E_ref": 0.0004,
+      "I_ref": 400,
+      "V_ref": 400,
+      "Tj_ref": 150,
+      "k_i": 0.6,
+      "k_v": 1.0,
+      "tc": 0.004
+    }
+  },
+  "zth_jc_switch": {
+    "r": [
+      0.01,
+      0.025,
+      0.03,
+      0.015
+    ],
+    "tau": [
+      0.001,
+      0.008,
+      0.05,
+      0.35
+    ]
+  },
+  "zth_ch": {
+    "r": [
+      0.03,
+      0.045
+    ],
+    "tau": [
+      0.7,
+      4.0
+    ]
+  },
+  "Tj_max": 175
+}

@@ -1,0 +1,12 @@
+{
+  "_note": "Representative 6-pole interior-PM motor sized to give the browser model's envelope (~360 N m motor torque, ~180 kW) at ~360 V. NOT the parameters of any real motor.",
+  "pole_pairs": 3,
+  "psi_m": 0.072,
+  "Ld": 0.00011,
+  "Lq": 0.0003,
+  "Rs": 0.0065,
+  "I_max_peak": 800.0,
+  "voltage_margin": 0.95,
+  "iron_kh": 1.2,
+  "iron_ke": 0.0016
+}

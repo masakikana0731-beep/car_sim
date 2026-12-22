@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>インバーター損失・熱 サンプルレポート</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 13mm 13mm 14mm; }
+  :root { --ink:#1d2330; --mute:#5b6475; --line:#d9dee8; --acc:#1f5fbf; --sic:#1f77b4; --igbt:#d62728; --warn:#fff4e5; --warnline:#e8a33d; --ng:#fde7e7; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Noto Sans JP', sans-serif; color: var(--ink); background: #fff; font-size: 10.2pt; line-height: 1.6; margin: 0; }
+  h1 { font-size: 16.5pt; margin: 0 0 2mm; letter-spacing: .02em; }
+  h2 { font-size: 13pt; margin: 6mm 0 2.5mm; padding-bottom: 1mm; border-bottom: 2px solid var(--acc); }
+  h3 { font-size: 11pt; margin: 4mm 0 1.5mm; }
+  p { margin: 1.5mm 0; }
+  .sub { color: var(--mute); font-size: 10pt; margin-bottom: 4mm; }
+  .meta { color: var(--mute); font-size: 8.5pt; }
+  .warn { background: var(--warn); border-left: 4px solid var(--warnline); padding: 2.5mm 4mm; margin: 3mm 0; font-size: 9.4pt; }
+  .pb { page-break-before: always; }
+  ul { margin: 1mm 0 1mm 5mm; padding-left: 3mm; }
+  li { margin: .6mm 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.8pt; margin: 2mm 0; }
+  th, td { border: 1px solid var(--line); padding: 1.1mm 1.6mm; text-align: right; vertical-align: top; }
+  th { background: #f3f5f9; font-weight: 500; }
+  tbody th { text-align: left; }
+  td.l, th.l { text-align: left; }
+  td.ng { background: var(--ng); color: #a40000; }
+  .sic { color: var(--sic); font-weight: 700; } .igbt { color: var(--igbt); font-weight: 700; }
+  img { width: 100%; display: block; margin: 2mm 0 1mm; }
+  .cap { font-size: 8.6pt; color: var(--mute); margin-bottom: 3mm; }
+  .flow { display: flex; align-items: stretch; gap: 0; margin: 3mm 0 2mm; }
+  .flow .b { flex: 1; border: 1.5px solid var(--acc); border-radius: 2mm; padding: 1.6mm 1.8mm; font-size: 8.3pt; line-height: 1.35; background: #f5f8fe; }
+  .flow .b b { display: block; font-size: 8.9pt; color: var(--acc); margin-bottom: .6mm; }
+  .flow .a { width: 5mm; display: flex; align-items: center; justify-content: center; color: var(--acc); font-weight: 700; font-size: 11pt; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .key { border: 1px solid var(--line); border-radius: 2mm; padding: 2mm 3.5mm; background: #fafbfd; }
+  .key li { margin: 1mm 0; }
+  code { font-size: 8.6pt; background: #f1f3f7; padding: 0 1mm; border-radius: 1mm; }
+  .small { font-size: 8.6pt; }
+  .eq { font-size: 9pt; background: #f7f8fb; border: 1px solid var(--line); padding: 1.5mm 3mm; margin: 1.5mm 0; }
+</style>
+</head>
+<body>
+
+<h1>EVインバーター 損失・熱設計ツール <span style="color:var(--acc)">evinv</span> サンプルレポート</h1>
+<div class="sub">車両シミュレータの走行データ（岡山国際サーキット・暗峠・0→100 km/h）から、モーター動作点 → 素子損失 → 接合温度 → 寿命消費 までを通しで計算した例<br>
+<span class="meta">{{DATE}} ／ 計算時間 約{{RUNTIME}}秒（ノートPC相当、Python + NumPy）／ 出力：図・summary.json・本レポート ／ 巻末に付録 A（設計フェーズ別の入力情報と計算ロジック）</span></div>
+
+<div class="warn"><b>数値の扱いについて：</b>このレポートの数値は、すべて<b>代表値・推定値</b>で計算しています。車両は Model 3 RWD 相当の推定値で、モーター・SiC MOSFET・IGBT・冷却も実在製品のデータシートではありません。手法と出力形式を見せるためのデモなので、設計判断の根拠には使えません。実データ（データシート、実測 Zth、モーターマップ）に差し替えれば、同じ流れで評価できます。</div>
+
+<h2>1. このツールでできること</h2>
+<div class="flow">
+  <div class="b"><b>① 走行データ</b>ブラウザ版シミュレータから CSV で書き出し（10 ms 刻み）：速度・駆動力・勾配・標高</div><div class="a">→</div>
+  <div class="b"><b>② 車両 → モーター</b>減速比・効率・タイヤ半径から軸トルクと回転数</div><div class="a">→</div>
+  <div class="b"><b>③ モーター dq モデル</b>MTPA＋弱め界磁、電圧・電流の制限。相電流・変調率・力率</div><div class="a">→</div>
+  <div class="b"><b>④ 素子損失</b>電気角1周期を72点で計算。導通＋スイッチング（Tj 依存）</div><div class="a">⇄</div>
+  <div class="b"><b>⑤ 熱回路</b>Foster 網で Tj（周期平均）と、電気角1周期内のピーク</div><div class="a">→</div>
+  <div class="b"><b>⑥ 寿命</b>レインフロー法＋Bayerer 式で1走行あたりの寿命消費</div>
+</div>
+<ul>
+  <li><b>走行データ連携：</b>ブラウザ版のコース・ペース・車種をそのまま入力にできます。勾配のきつい峠、サーキットの周回、全開加速などです。実車の CAN ログや WLTC も、同じ列形式（時刻・車速・駆動力）なら読み込めます。</li>
+  <li><b>損失の内訳：</b>導通損失とスイッチング損失を分けて出し、上アーム・下アームやダイオードも区別します。SiC は同期整流とデッドタイム中のボディダイオードを考慮し、IGBT はダイオードを別チップとして扱います。</li>
+  <li><b>電熱連成：</b>Rds(on)・Vce・E<sub>sw</sub> の温度依存を、1ステップ前の Tj で計算し直します。熱くなるほど損失が増える効果が入ります。</li>
+  <li><b>低周波・ストール：</b>坂道での停止保持（0 rpm）や発進直後のように出力周波数が低いと、電流が1相に偏り、Tj が周期の中で大きく振れます。このピークを Zth(jω) で評価します。</li>
+  <li><b>寿命の相対比較：</b>Tj の温度サイクルを数え、パワーサイクル寿命の消費を出します。素子・冷却・制御の案の比較に使えます。</li>
+  <li><b>設計スイープ：</b>スイッチング周波数、冷却水温度、素子の差し替え（SiC ↔ IGBT）、電池電圧などを一括で振れます。出力は時系列 CSV、summary.json、図、PDF です。</li>
+</ul>
+
+<h2>2. このサンプルで分かったこと</h2>
+<div class="key"><ul>
+  <li><b>損失：</b>岡山1周の損失は <span class="sic">SiC {{ok_loss_S}} Wh</span>、<span class="igbt">IGBT {{ok_loss_I}} Wh</span> です。力行効率は SiC {{ok_eff_S}}%、IGBT {{ok_eff_I}}% でした。</li>
+  <li><b>IGBT の温度超過：</b>同じ冷却では、IGBT の Tj ピークが岡山1周で {{ok_tj_I}}°C、暗峠（本気）で {{ku_tj_I}}°C となり、上限 175°C を超えます。SiC は {{ok_tj_S}}°C と {{ku_tj_S}}°C です。<br><span class="small">※ IGBT もチップ面積・熱抵抗を SiC と同程度の代表値にしているため、IGBT に不利な比較です。実際の設計では、IGBT はチップを大きくして成立させます。</span></li>
+  <li><b>停止保持：</b>30% 勾配で止まっている状態（0 rpm、相電流ピーク {{hh_ipk}} A）は、平均損失が小さくても1相に電流が集中します。最悪相の Tj は IGBT で {{hh_pk_I}}°C、SiC で {{hh_pk_S}}°C になり、周期平均（{{hh_avg_I}}°C と {{hh_avg_S}}°C）より大きく上振れします。</li>
+  <li><b>SiC の損失内訳：</b>損失の {{cond_S}}% が導通損失です。fsw を 10→30 kHz に上げても、損失は +{{sw_S_loss}}%、Tj は +{{sw_S_dT}} K にとどまります。一方 IGBT は 10 kHz で、すでに温度の余裕がありません。</li>
+  <li><b>冷却水温度：</b>65→75°C に上げると、Tj が +{{cool_dT}} K、寿命消費が ×{{cool_dmg}} になります（暗峠・SiC）。</li>
+  <li><b>寿命：</b>岡山1周あたりの寿命消費（相対値）は、IGBT が SiC の約 {{LIFE_RATIO}} 倍でした。</li>
+</ul></div>
+
+<h2>3. 計算条件（すべて代表値・推定値）</h2>
+<table>
+  <thead><tr><th class="l" style="width:22%">項目</th><th class="l">値</th></tr></thead>
+  <tbody>
+  <tr><th>車両</th><td class="l">Model 3 RWD 相当（推定）：1760 kg、タイヤ半径 0.334 m、減速比 9.04、ギア効率 97%。走行データはブラウザ版シミュレータの出力で、0.2 s の一次遅れで平滑化しています（後述）。</td></tr>
+  <tr><th>電池</th><td class="l">公称 360 V（OCV–SOC 表）、内部抵抗 50 mΩ、57.5 kWh、SOC 80% から開始。電圧降下は毎ステップ計算します。</td></tr>
+  <tr><th>モーター</th><td class="l">IPMSM 代表値：3 極対、ψ<sub>m</sub> 72 mWb、L<sub>d</sub>/L<sub>q</sub> 0.11/0.30 mH、R<sub>s</sub> 6.5 mΩ、相電流上限 800 A（ピーク）、電圧上限 0.95·V<sub>dc</sub>/√3。鉄損は k<sub>h</sub>·f + k<sub>e</sub>·f² です。</td></tr>
+  <tr><th><span class="sic">SiC MOSFET</span><br><span class="small">1 スイッチ位置あたり</span></th><td class="l">R<sub>ds(on)</sub> 1.8 mΩ（25°C）→ 2.8 mΩ（150°C）、E<sub>on</sub>/E<sub>off</sub>/E<sub>rr</sub> = 7.5/3.5/0.4 mJ（400 A・400 V・150°C）。ボディダイオード V<sub>sd</sub> 3.8 V、デッドタイム 300 ns。R<sub>th(j-c)</sub> 0.080 K/W（Foster 4 段）、R<sub>th(c-w)</sub> 0.075 K/W（2 段）。</td></tr>
+  <tr><th><span class="igbt">Si IGBT＋ダイオード</span></th><td class="l">V<sub>ce0</sub> 0.70 V + r<sub>ce</sub> 1.6 mΩ（150°C）、ダイオード V<sub>f0</sub> 0.85 V + r<sub>d</sub> 1.1 mΩ、E<sub>on</sub>/E<sub>off</sub>/E<sub>rr</sub> = 20/25/9 mJ（400 A・400 V・150°C）。R<sub>th(j-c)</sub> IGBT 0.12 / ダイオード 0.20 K/W、R<sub>th(c-w)</sub> 0.075 K/W。</td></tr>
+  <tr><th>インバーター</th><td class="l">fsw 10 kHz、連続 PWM（正弦波デューティ近似）、冷却水 65°C、Tj 上限 175°C。損失は 6 スイッチ位置の合計です。</td></tr>
+  </tbody>
+</table>
+
+<h3>結果まとめ（fsw 10 kHz、冷却水 65°C）</h3>
+<table>
+  <thead>
+    <tr><th class="l" rowspan="2">走行</th><th rowspan="2">時間<br>[s]</th><th rowspan="2">相電流<br>ピーク [A]</th><th colspan="2">力行効率 [%]</th><th colspan="2">回生効率 [%]</th><th colspan="2">損失 [Wh]</th><th colspan="2">Tj 最高：周期平均 / <b>周期内ピーク</b> [°C]</th></tr>
+    <tr><th class="sic">SiC</th><th class="igbt">IGBT</th><th class="sic">SiC</th><th class="igbt">IGBT</th><th class="sic">SiC</th><th class="igbt">IGBT</th><th class="sic">SiC</th><th class="igbt">IGBT</th></tr>
+  </thead>
+  <tbody>
+{{ROWS}}
+  </tbody>
+</table>
+<p class="small">効率はインバーター単体の値で、交流出力 ÷（交流出力＋インバーター損失）です。回生は逆向きに定義しています。停止保持は機械出力がゼロなので、効率を「—」にしています。赤いセルは、どこかのチップで Tj が 175°C を超えたことを示します。ピーク値には、電気角1周期の中の温度リップルを含みます。</p>
+
+<h2 class="pb">4. トルク–回転数マップと走行の動作点</h2>
+<img src="f1_maps.png">
+<div class="cap">図1　インバーター効率マップ（Tj 100°C で固定、360 V）。実線は 360 V、破線は 320 V（電池の電圧降下時）でのトルク上限です。点は岡山1周（橙）と暗峠 本気（桃）の動作点（0.1 s ごと）。</div>
+<ul>
+  <li><b>動作点の分布：</b>暗峠は 1,500–6,000 rpm の大トルク域に集中し、岡山は高回転（〜13,000 rpm）の定出力域まで広がります。同じ車でも、走る場所によってインバーターの効く条件がまったく変わります。</li>
+  <li><b>低回転・大トルク域：</b>IGBT は ON 電圧（V<sub>ce0</sub>）とスイッチング損失のため、この領域で効率が大きく下がります。SiC は抵抗性なので、軽負荷での効率が高く出ます。</li>
+  <li><b>回生：</b>ブラウザ版の回生上限（モーター軸で約 −100 N·m）から、回生側の点は横一線に並びます。</li>
+</ul>
+
+<h2 class="pb">5. 時系列：岡山国際サーキット1周</h2>
+<img src="f2_okayama.png">
+<div class="cap">図2　上から、車速と標高、トルクと相電流ピーク、インバーター損失（点線は SiC のスイッチング損失分）、Tj（太線＝周期平均、細線＝周期内ピーク、破線＝175°C）。</div>
+<ul>
+  <li><b>全開区間：</b>Tj は約 5 秒で頭打ちになります。主にケース–冷却水間の時定数（0.7 s / 4 s）が効いています。</li>
+  <li><b>ブレーキング：</b>減速中は回生と惰行で損失が落ち、Tj は SiC で約 40 K、IGBT で約 70 K 下がります。この上下が寿命を削る温度サイクルで、1周に ΔTj&gt;2 K のサイクルが {{ok_cyc}} 回ありました（SiC）。</li>
+  <li><b>電流制限：</b>相電流ピークは {{ok_ipk}} A で、上限 800 A のほぼ手前です。電池電圧が下がる高回転域では、弱め界磁の d 軸電流が増えます。</li>
+  <li><b>132–138 s 付近の細かい振動：</b>ブラウザ版の速度保持制御が、駆動と回生を細かく切り替えている跡です。0.2 s の一次遅れで平滑化しても、少し残っています。</li>
+</ul>
+
+<h2 class="pb">6. 時系列：暗峠 本気（停止から峠まで）</h2>
+<img src="f3_kuragari.png">
+<div class="cap">図3　勾配最大 30% 前後の登坂。加速→減速を数秒おきに繰り返すため、Tj の上下が細かく続きます。</div>
+<ul>
+  <li><b>損失と Tj：</b>登りの全開が続くため、1走行の損失は SiC {{ku_loss_S}} Wh、IGBT {{ku_loss_I}} Wh と岡山より多くなります。IGBT は全開のたびに Tj が 175°C 前後まで上がり、ピークは {{ku_tj_I}}°C に達します。</li>
+  <li><b>ふつうのペース（30 km/h）：</b>インバーターにとって軽負荷・低回転の運転が中心になります。IGBT の回生効率は {{kn_reg_I}}%（SiC {{kn_reg_S}}%）まで下がり、IGBT の固定電圧降下が効いています。</li>
+</ul>
+
+<h2 class="pb">7. 低出力周波数（坂道での停止保持・発進）</h2>
+<img src="f4_low_freq.png">
+<div class="cap">図4　左：30% 勾配で、モータートルクだけで停止を保持した場合。右：出力周波数と、周期平均からの Tj 上振れ（相電流ピーク 600 A、Tj 120°C）。</div>
+<ul>
+  <li><b>0 rpm では電流が動きません：</b>電気角が止まるので、1相に最大電流がかかりっぱなしになります。周期平均の Tj（{{hh_avg_I}}°C）だけを見ると余裕があるように見えますが、最悪相の Tj は IGBT で {{hh_pk_I}}°C になります。</li>
+  <li><b>上振れの大きさ：</b>周波数が 1 Hz（約 20 rpm）を下回ると、上振れは数十 K になります。チップ直下の熱時定数（ms〜数百 ms）と、電気角周期が同じオーダーになるためです。</li>
+  <li><b>設計での使い方：</b>坂道保持やヒルスタートの電流制限・時間制限、低速域だけ fsw を下げる制御などの効果を、このモデルで定量化できます。</li>
+</ul>
+
+<h2 class="pb">8. 設計スイープ：スイッチング周波数と冷却水温度</h2>
+<img src="f5_sweeps.png">
+<div class="cap">図5　左・中：岡山1周で fsw を振った結果。右：暗峠 本気（SiC）で冷却水温度を振った結果。数字は 65°C を基準にした寿命消費の比です。</div>
+<table>
+  <thead><tr><th rowspan="2">fsw [kHz]</th><th colspan="3" class="sic">SiC MOSFET</th><th colspan="3" class="igbt">Si IGBT</th></tr>
+  <tr><th>損失 [Wh/周]</th><th>力行効率 [%]</th><th>Tj 最高 [°C]</th><th>損失 [Wh/周]</th><th>力行効率 [%]</th><th>Tj 最高 [°C]</th></tr></thead>
+  <tbody>{{SWEEP}}</tbody>
+</table>
+<ul>
+  <li><b>SiC：</b>fsw を 3 倍にしても損失の増加は小さく、そのぶんを電流リップルやモーターの高調波鉄損の低減に回せます。ただしモーター側の高調波損失は、まだモデルに入っていません（11章）。</li>
+  <li><b>IGBT：</b>この冷却条件では 5 kHz でも Tj 最高 {{sw_I5_tj}}°C です。20 kHz 以上は 175°C を大きく超え、実際には成立しません（図の値はデータ範囲外の外挿です）。</li>
+  <li><b>冷却水温度：</b>85°C では Tj 最高 {{cool_85_tj}}°C、寿命消費 ×{{cool_85_dmg}} です。ラジエーターを電池や車室の冷却と共用するかどうかの判断材料になります。</li>
+</ul>
+
+<h2 class="pb">9. 寿命（パワーサイクル）</h2>
+<img src="f6_lifetime.png">
+<div class="cap">図6　左：岡山1周の Tj サイクルの振幅分布（周期平均の Tj をレインフロー法で数えたもの）。右：1走行あたりの寿命消費（マイナー則、ボンドワイヤ劣化を想定した Bayerer 式）。</div>
+<ul>
+  <li><b>寿命を決めるサイクル：</b>小さな振れは数が多くても、寿命への影響はわずかです。岡山1周では、ΔTj 25 K 以上のサイクル十数回（全開→ブレーキ）が寿命消費の 99% 以上を占めました。</li>
+  <li><b>IGBT と SiC の差：</b>寿命消費は IGBT が SiC の約 {{LIFE_RATIO}} 倍です。主な原因は Tj の絶対値（T<sub>j,min</sub>）と ΔTj の大きさです。</li>
+  <li><b>注意：</b>Bayerer 式の係数は、Si IGBT モジュールの文献値です。SiC チップや焼結・銅ワイヤなどの実装には当てはまらないので、<b>あくまで相対比較用</b>です。絶対寿命を出すには、自社の実装でのパワーサイクル試験の結果で係数を合わせ直す必要があります。</li>
+</ul>
+
+
+
+<h2>10. 計算の中身（要点）</h2>
+<div class="eq">
+  <b>モーター：</b> v<sub>d</sub> = R<sub>s</sub>i<sub>d</sub> − ωL<sub>q</sub>i<sub>q</sub>、v<sub>q</sub> = R<sub>s</sub>i<sub>q</sub> + ω(L<sub>d</sub>i<sub>d</sub> + ψ<sub>m</sub>)、T = 1.5p[ψ<sub>m</sub>i<sub>q</sub> + (L<sub>d</sub>−L<sub>q</sub>)i<sub>d</sub>i<sub>q</sub>]。i<sub>d</sub> を探索して、電圧・電流の制限内で電流が最小になる点（MTPA／弱め界磁）を選びます。<br>
+  <b>素子：</b> i(θ) = Î sin θ、デューティ d(θ) = ½(1 + M sin(θ+φ))。導通損失は R<sub>ds</sub>(T<sub>j</sub>)·i²·d（SiC）または (V<sub>ce0</sub> + r<sub>ce</sub>|i|)|i|·d（IGBT）。スイッチング損失は f<sub>sw</sub>·E<sub>ref</sub>·(I/I<sub>ref</sub>)<sup>k<sub>i</sub></sup>(V/V<sub>ref</sub>)<sup>k<sub>v</sub></sup>(1 + tc·(T<sub>j</sub>−T<sub>ref</sub>))。<br>
+  <b>熱：</b> Foster 網を厳密な指数解で時間発展させます（10 ms 刻み）。周期内ピーク = 周期平均 + Σ<sub>k</sub>|P<sub>k</sub>·Z<sub>th</sub>(jkω)|（損失波形の高調波）。0.05 Hz 未満は準静的に扱い、最悪位相の瞬時損失 × R<sub>th</sub> を使います。<br>
+  <b>寿命：</b> N<sub>f</sub> = A·ΔT<sub>j</sub><sup>β1</sup>·exp(β2/T<sub>j,min</sub>)·t<sub>on</sub><sup>β3</sup>·I<sup>β4</sup>·V<sup>β5</sup>·D<sup>β6</sup>（Bayerer, CIPS 2008）。損傷 = Σ n<sub>i</sub>/N<sub>f,i</sub>（マイナー則）。
+</div>
+
+<h2>11. 限界と注意（現時点）</h2>
+<ul>
+  <li><b>パラメータ：</b>車両・モーター・素子・冷却はすべて代表値・推定値です。表の効率・Tj・寿命は、実在の製品の値ではありません。</li>
+  <li><b>変調：</b>連続 PWM の正弦波デューティ近似です（M&gt;1 はクリップ）。SVPWM の零ベクトル配分、DPWM（2相変調）、過変調は未実装です。</li>
+  <li><b>熱：</b>相どうし・チップどうしの熱干渉はなく、各スイッチ位置が独立した熱回路です。冷却水の流量・温度上昇（上流と下流の差）も考えていません。</li>
+  <li><b>モーター：</b>線形インダクタンスの dq モデルなので、磁気飽和・交差結合は入っていません。PWM の高調波による鉄損・銅損も未計算です。そのため fsw を上げたときのモーター側の利点は、まだ評価できません。</li>
+  <li><b>寿命：</b>Bayerer 式は Si IGBT モジュール向けの係数です。はんだ疲労（ケース側の温度サイクル）や、熱・電気の各種劣化モードは未評価です。</li>
+  <li><b>走行データ：</b>ブラウザ版シミュレータの出力です。タイヤの滑りやトラクション制御、ドライバーの踏み方の細かさは簡略化されています。</li>
+</ul>
+
+<h2>12. 実データの入れ方</h2>
+<p class="small">概算・ベース・試作・量産の各フェーズで入れる情報の詳細は、付録 A とブラウザ版（<code>docs/design_guide.html</code>）にまとめています。</p>
+<table>
+  <thead><tr><th class="l" style="width:24%">差し替えるもの</th><th class="l">やり方</th></tr></thead>
+  <tbody>
+  <tr><th>素子データシート</th><td class="l"><code>data/*.json</code> の R<sub>ds(on)</sub>(T<sub>j</sub>) 表、V<sub>ce0</sub>/r<sub>ce</sub>、E<sub>on</sub>/E<sub>off</sub>/E<sub>rr</sub> の基準値と指数（k<sub>i</sub>, k<sub>v</sub>, tc）を書き換えます。データシートの E–I 曲線をフィットすれば、指数が求まります。</td></tr>
+  <tr><th>熱抵抗 Z<sub>th</sub></th><td class="l">データシートの Foster 係数か、実測の過渡熱抵抗（T3Ster など）から求めた r, τ を入れます。冷却器側（c-w）は、CFD や実測の値に置き換えます。</td></tr>
+  <tr><th>モーター</th><td class="l">いまは dq パラメータで計算しています。FEA や実測の i<sub>d</sub>/i<sub>q</sub>–トルクマップ（LUT）を読み込む形に拡張する予定です。</td></tr>
+  <tr><th>走行データ</th><td class="l">列 <code>t, v, wheel_force</code>（任意で <code>grade, elevation</code>）を持つ CSV を <code>missions/</code> に置きます。ブラウザ版からは <code>tools/export_missions.js</code> で出力します。</td></tr>
+  </tbody>
+</table>
+
+<h2>13. 今後の拡張案</h2>
+<ul>
+  <li><b>変調方式：</b>DPWM・SVPWM の切り替えと、低速域で fsw を下げる制御の評価。</li>
+  <li><b>800 V 系：</b>1200 V 素子への切り替えと、電池電圧の違いによる比較。</li>
+  <li><b>並列チップ：</b>電流のアンバランスと、チップ温度のばらつき。</li>
+  <li><b>冷却器モデル：</b>ピンフィン・流量・圧損の考慮と、相間の熱干渉。</li>
+  <li><b>モーター：</b>FEA マップの読み込みと、PWM 高調波損失（fsw とモーター損失のトレードオフ）。</li>
+  <li><b>キャリブレーション：</b>実測の効率・Tj（実機のサーミスタや V<sub>ce</sub> 法の測定値）で、係数を自動で合わせる機能。</li>
+  <li><b>他ツールとの連携：</b>研究用の 14 自由度車両モデル（<code>research/vdyn</code>）とつなぎ、タイヤの滑り・荷重移動込みの走行データを入力にする。PLECS など回路シミュレータ向けの動作点を書き出す。</li>
+</ul>
+
+</body>
+</html>

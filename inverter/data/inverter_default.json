@@ -1,0 +1,6 @@
+{
+  "_note": "Inverter operating settings for the sample study.",
+  "f_sw": 10000,
+  "coolant_temp": 65.0,
+  "device_file": "sic_mosfet_representative.json"
+}

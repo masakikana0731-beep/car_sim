@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>evinv 全体整理</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 13mm 13mm 14mm; }
+  :root { --ink:#1d2330; --mute:#5b6475; --line:#d9dee8; --acc:#0c6b66; --acc2:#e3f2f0; --warn:#fff4e5; --warnline:#e8a33d; --ok:#1d7f45; --part:#a26a00; --no:#8a8f98; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Noto Sans JP', sans-serif; color: var(--ink); background: #fff; font-size: 9.8pt; line-height: 1.6; margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 1.5mm; }
+  h2 { font-size: 13pt; margin: 6mm 0 2.5mm; padding-bottom: 1mm; border-bottom: 2px solid var(--acc); }
+  h3 { font-size: 10.8pt; margin: 4mm 0 1.5mm; color: var(--acc); }
+  p { margin: 1.4mm 0; }
+  .sub { color: var(--mute); font-size: 10pt; }
+  .meta { color: var(--mute); font-size: 8.5pt; margin-top: 1mm; }
+  .warn { background: var(--warn); border-left: 4px solid var(--warnline); padding: 2.2mm 4mm; margin: 3mm 0; font-size: 9pt; }
+  .key { border: 1px solid var(--line); border-radius: 2mm; padding: 2mm 3.5mm; background: #fafbfd; }
+  .pb { page-break-before: always; }
+  ul, ol { margin: 1mm 0 1mm 5mm; padding-left: 3mm; } li { margin: .6mm 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.4pt; margin: 2mm 0; }
+  th, td { border: 1px solid var(--line); padding: 1mm 1.6mm; text-align: left; vertical-align: top; }
+  thead th { background: #eef3f2; font-weight: 700; }
+  tbody th { background: #f6f8f8; font-weight: 500; width: 17%; }
+  td.c { text-align: center; white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 700; } .part { color: var(--part); font-weight: 700; } .no { color: var(--no); font-weight: 700; }
+  .must { color: #b3261e; font-weight: 700; } .rec { color: var(--part); font-weight: 700; }
+  code { font-size: 8pt; background: #f1f3f7; padding: 0 1mm; border-radius: 1mm; }
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.5mm; margin: 3mm 0; }
+  .flow .b { border: 1.5px solid var(--acc); border-radius: 2mm; padding: 2mm 2.4mm; background: var(--acc2); font-size: 8.4pt; line-height: 1.4; }
+  .flow .b b { display: block; color: var(--acc); font-size: 9.2pt; margin-bottom: .8mm; }
+  .flow .b.out { background: #fff; border-style: dashed; }
+  .arrow { grid-column: 1 / -1; text-align: center; color: var(--acc); font-weight: 700; font-size: 10pt; margin: -1mm 0; }
+  .eq { background: #f6f8f8; border: 1px solid var(--line); border-radius: 1.5mm; padding: 1.6mm 3mm; margin: 1mm 0 2mm; font-size: 8.8pt; }
+  .eq div { margin: .5mm 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .toc { columns: 2; font-size: 9.5pt; margin: 2mm 0; }
+  .toc div { break-inside: avoid; }
+  .small { font-size: 8.4pt; color: var(--mute); }
+  .tag { display: inline-block; font-size: 7.6pt; padding: 0 1.4mm; border-radius: 1mm; border: 1px solid currentColor; margin-left: 1mm; }
+</style>
+</head>
+<body>
+
+<h1>evinv 全体整理：計算・方法・出力・拡張・設計情報</h1>
+<div class="sub">EV トラクションインバーターの損失・熱・寿命の設計ツール（車両シミュレータ連携）で、ここまで作ったものの整理</div>
+<div class="meta">2026-11-29 ／ リポジトリ <code>inverter/</code>（ブランチ ccr-2f401f9d-dtbkqn）／ Python 版と JavaScript 版（ブラウザ）の 2 本立て</div>
+
+<div class="warn"><b>前提：</b>同梱のパラメータ（車両・電池・モーター・SiC・IGBT・冷却・コンデンサ）と使われ方は、すべて<b>代表値・推定値・仮定</b>です。実在製品のデータではありません。計算の仕組みは実データにそのまま差し替えられるように作ってあり、差し替える情報の一覧を 6 章にまとめています。寿命消費は文献式（Si IGBT モジュール向け）による<b>相対値</b>です。</div>
+
+<div class="toc">
+  <div>1. 全体の構成（何があるか）</div><div>2. できる計算</div><div>3. 計算方法（モデルと数式）</div>
+  <div>4. 出力（アウトプット）</div><div>5. 拡張性と拡張案</div><div>6. インバーター設計に必要な情報のリスト</div>
+</div>
+
+<h2>1. 全体の構成</h2>
+<div class="flow">
+  <div class="b"><b>① 走行データ</b>ブラウザ版の車両シミュレータ（岡山・暗峠・0→100）、WLTC、合成パターン（山道・合流・坂道発進・停止保持）</div>
+  <div class="b"><b>② evinv（Python）</b>計算の本体・基準実装。モーター → 素子損失 → 熱 → 寿命 → コンデンサ。テスト 14 件</div>
+  <div class="b"><b>③ evinv（JavaScript）</b>Python の移植。ブラウザ内で全 127 パラメータを再計算。Python と一致を自動確認</div>
+  <div class="b"><b>④ 設計入力ガイド</b>設計フェーズ（概算〜量産）ごとに入れる情報を整理したブラウザページ</div>
+  <div class="arrow">↓　出力</div>
+  <div class="b out"><b>サンプルレポート（PDF 18 p）</b>限界走行（サーキット・峠・全開）での損失・Tj・寿命、SiC と IGBT の比較、付録 A</div>
+  <div class="b out"><b>生涯レポート（PDF 5 p）</b>ふつうの使われ方 15 年分の損失・Tj・寿命、3 タイプのユーザー</div>
+  <div class="b out"><b>寿命シミュレータ（Web）</b>入力カード 12 枚 ＋ 結果のグラフ 7 種、コンデンサ込み</div>
+  <div class="b out"><b>数値データ</b>summary.json、lifetime_summary.json、時系列、図（PNG）</div>
+</div>
+<table>
+  <thead><tr><th style="width:24%">ファイル</th><th>中身</th></tr></thead>
+  <tbody>
+  <tr><th><code>evinv/motor.py</code></th><td>IPMSM の dq モデル。MTPA・弱め界磁、電圧・電流の制限、トルクの上限</td></tr>
+  <tr><th><code>evinv/devices.py</code></th><td>SiC MOSFET・Si IGBT の損失。電気角 1 周期 72 点、導通・スイッチング・デッドタイム</td></tr>
+  <tr><th><code>evinv/thermal.py</code></th><td>Foster 熱回路と、電気角周期内の温度リップル（Zth(jω)）</td></tr>
+  <tr><th><code>evinv/lifetime.py</code></th><td>レインフロー計数、Bayerer の寿命式、Miner 則</td></tr>
+  <tr><th><code>evinv/capacitor.py</code></th><td>DC リンクコンデンサのリップル電流、ESR 損失、ホットスポット温度、寿命、電圧リップル</td></tr>
+  <tr><th><code>evinv/mission.py</code>・<code>cycles.py</code></th><td>走行データの読み込み・平滑化。WLTC、山道・合流・坂道発進の合成、走行抵抗と回生の上限</td></tr>
+  <tr><th><code>evinv/simulate.py</code></th><td>時間ステップのループ（電熱連成）と集計</td></tr>
+  <tr><th><code>examples/*.py</code></th><td>サンプルレポート・生涯レポートの作成</td></tr>
+  <tr><th><code>docs/lt_engine.js</code>・<code>lifetime_explorer.html</code></th><td>ブラウザ版のエンジンと寿命シミュレータ。<code>tools/build_lifetime_web.js</code> で Python と突き合わせ、感度を計算</td></tr>
+  <tr><th><code>data/*.json</code></th><td>車両・モーター・素子・コンデンサのパラメータ（差し替え口）</td></tr>
+  </tbody>
+</table>
+
+<h2 class="pb">2. できる計算</h2>
+<table>
+  <thead><tr><th style="width:15%">分野</th><th>計算できること</th><th style="width:7%">Python</th><th style="width:7%">Web</th><th style="width:22%">主な出力</th></tr></thead>
+  <tbody>
+  <tr><th>走行データ</th><td>ブラウザ版の走行（10 ms）、WLTC クラス 3b、速度パターンからの駆動力（走行抵抗・回生の上限・摩擦ブレーキ）、合成パターン（山道・合流・坂道発進・停止保持）</td><td class="c ok">○</td><td class="c ok">○</td><td>駆動力・車速・勾配の時系列</td></tr>
+  <tr><th>電池</th><td>OCV(SOC) と内部抵抗による電圧降下、SOC の推移</td><td class="c ok">○</td><td class="c ok">○</td><td>DC 電圧の時系列</td></tr>
+  <tr><th>モーター</th><td>トルク・回転数・電圧から、相電流・変調率・力率（MTPA・弱め界磁）。トルクの上限線</td><td class="c ok">○</td><td class="c ok">○</td><td>相電流、M、φ、出力の上限</td></tr>
+  <tr><th>素子損失</th><td>SiC（同期整流・デッドタイム中のボディダイオード）、IGBT＋ダイオード。導通とスイッチングを分け、温度依存あり</td><td class="c ok">○</td><td class="c ok">○</td><td>損失の時系列・内訳、損失エネルギー</td></tr>
+  <tr><th>効率</th><td>インバーター効率（力行・回生、エネルギー基準）、トルク–回転数平面の効率マップ</td><td class="c ok">○</td><td class="c ok">○</td><td>効率、効率マップ</td></tr>
+  <tr><th>接合温度</th><td>周期平均の Tj（電熱連成）と、電気角周期内のピーク。0 rpm の停止保持や低速の温度上振れ</td><td class="c ok">○</td><td class="c ok">○</td><td>Tj・Tj ピーク・ケース温度、Tj 滞在時間</td></tr>
+  <tr><th>パワーサイクル寿命</th><td>レインフロー法で温度サイクルを数え、Bayerer 式＋Miner 則で寿命消費を出す（相対値）</td><td class="c ok">○</td><td class="c ok">○</td><td>寿命消費、サイクルの分布、原因の内訳</td></tr>
+  <tr><th>DC リンクコンデンサ</th><td>リップル電流（三相 PWM を厳密に積分、Kolar の式と一致）、ESR 損失、ホットスポット温度（RC）、寿命（温度・電圧）、電圧リップル</td><td class="c ok">○</td><td class="c ok">○</td><td>リップル電流、ホットスポット温度、寿命消費、ΔVpp</td></tr>
+  <tr><th>生涯の集計</th><td>状況（距離で数える走行／回数で数えるイベント）× 季節（冷却水温度）× ユーザー（3 タイプ）で 15 年分を積み上げる</td><td class="c ok">○</td><td class="c ok">○</td><td>生涯の損失 kWh・電気代、寿命消費、限界走行との換算</td></tr>
+  <tr><th>設計スイープ</th><td>fsw・冷却水温度・素子（SiC ↔ IGBT）のスイープ</td><td class="c ok">○</td><td class="c ok">○</td><td>スイープの表・図</td></tr>
+  <tr><th>感度・成立範囲</th><td>全 127 パラメータの感度（+10% などで結果がどれだけ変わるか）、任意の 2 パラメータの成立範囲マップ</td><td class="c part">一部</td><td class="c ok">○</td><td>トルネード図、ヒートマップ</td></tr>
+  <tr><th>可視化</th><td>走行の再生（車速・トルク・電流・損失・Tj のアニメーション）、動作点マップ、熱の階段、寿命消費の累積</td><td class="c no">－</td><td class="c ok">○</td><td>ブラウザのグラフ</td></tr>
+  </tbody>
+</table>
+<p class="small">Python は「基準の実装」で、レポートと検証に使います。JavaScript は Python と同じ計算をブラウザで動かすための移植で、基準設定での差は損失 0.7% 以内、Tj 0.05 K 以内、寿命消費・コンデンサはほぼ 0% です（<code>tools/build_lifetime_web.js</code> で毎回確認）。</p>
+
+<h2 class="pb">3. 計算方法（モデルと数式）</h2>
+<p>時間ステップ（10 ms〜0.1 s）ごとに、STEP 1〜7 を順に回します。損失は 1 ステップ前の Tj で計算します（電熱連成）。走り終わったら STEP 8〜10 で集計します。</p>
+<h3>STEP 1　走行データ → 車輪の駆動力</h3>
+<div class="eq"><div>F = m(1+δ)·dv/dt + C<sub>rr</sub>·m·g·cosθ + ½ρC<sub>d</sub>A·v² + m·g·sinθ　　（速度パターンから作る場合）</div>
+<div>F &lt; 0 のとき：F = max(F, −min(F<sub>regen</sub>, P<sub>regen</sub>/v))。残りは摩擦ブレーキで、インバーターには来ない</div>
+<div>平滑化：0.2 s の一次遅れ（ブラウザ版の細かい駆動・回生の切り替えを除く）</div></div>
+<h3>STEP 2　車輪 → モーター軸、STEP 3　電池</h3>
+<div class="eq"><div>ω<sub>m</sub> = v·G / R<sub>w</sub>、　T<sub>m</sub> = F·R<sub>w</sub> /(G·η<sub>g</sub>)（力行）、F·R<sub>w</sub>·η<sub>g</sub> / G（回生）</div>
+<div>V<sub>dc</sub> = OCV(SOC) − R<sub>i</sub>·I<sub>b</sub>、　P<sub>dc</sub> = V<sub>dc</sub>·I<sub>b</sub>（1 ステップ前の電力から解く）</div></div>
+<h3>STEP 4　モーター（IPMSM dq モデル）</h3>
+<div class="eq"><div>v<sub>d</sub> = R<sub>s</sub>i<sub>d</sub> − ω<sub>e</sub>L<sub>q</sub>i<sub>q</sub>、　v<sub>q</sub> = R<sub>s</sub>i<sub>q</sub> + ω<sub>e</sub>(L<sub>d</sub>i<sub>d</sub> + ψ<sub>m</sub>)、　T = 1.5p[ψ<sub>m</sub>i<sub>q</sub> + (L<sub>d</sub> − L<sub>q</sub>)i<sub>d</sub>i<sub>q</sub>]</div>
+<div>|v| ≤ 0.95·V<sub>dc</sub>/√3、|i| ≤ I<sub>max</sub> の中で |i| が最小になる i<sub>d</sub> を 300 点で探索 → 相電流ピーク Î、変調率 M = V̂/(V<sub>dc</sub>/2)、力率角 φ</div></div>
+<h3>STEP 5　素子損失（電気角 1 周期を 72 点）</h3>
+<div class="eq"><div>i(θ) = Î sinθ、　d(θ) = ½[1 + M sin(θ+φ)]（0〜1 にクリップ）</div>
+<div>SiC：p = R<sub>ds</sub>(T<sub>j</sub>)·i²·d ＋ 2t<sub>d</sub>f<sub>sw</sub>V<sub>sd</sub>|i|（i&lt;0）＋ f<sub>sw</sub>[E<sub>on</sub>+E<sub>off</sub>]（i&gt;0）／ f<sub>sw</sub>E<sub>rr</sub>（i&lt;0）</div>
+<div>IGBT：p<sub>T</sub> = (V<sub>ce0</sub> + r<sub>ce</sub>i)·i·d ＋ f<sub>sw</sub>(E<sub>on</sub>+E<sub>off</sub>)、　p<sub>D</sub> = (V<sub>f0</sub> + r<sub>d</sub>|i|)|i|·d ＋ f<sub>sw</sub>E<sub>rr</sub></div>
+<div>E(I,V,T<sub>j</sub>) = E<sub>ref</sub>(I/I<sub>ref</sub>)<sup>k<sub>i</sub></sup>(V/V<sub>ref</sub>)<sup>k<sub>v</sub></sup>[1 + tc(T<sub>j</sub> − T<sub>ref</sub>)]、　P<sub>inv</sub> = 6 ×（スイッチ位置の平均損失）</div></div>
+<h3>STEP 6　熱回路と周期内リップル</h3>
+<div class="eq"><div>Foster：ΔT<sub>i</sub>[k] = ΔT<sub>i</sub>[k−1]e<sup>−Δt/τ<sub>i</sub></sup> + P·r<sub>i</sub>(1 − e<sup>−Δt/τ<sub>i</sub></sup>)、　T<sub>j</sub> = T<sub>cool</sub> + ΣΔT<sup>(c-w)</sup> + ΣΔT<sup>(j-c)</sup></div>
+<div>周期内ピーク：損失波形の高調波 P<sub>k</sub> × Z<sub>th</sub>(jkω<sub>e</sub>) を 12 次まで足し、最大値を取る。f<sub>e</sub> &lt; 0.05 Hz は最悪位相の瞬時損失 × R<sub>th</sub></div></div>
+<h3>STEP 7　DC リンクコンデンサ</h3>
+<div class="eq"><div>三相のデューティを大きい順に d<sub>1</sub>≥d<sub>2</sub>≥d<sub>3</sub> と並べる（センターアライン PWM）。電流は「1 相オン（d<sub>1</sub>−d<sub>2</sub>）で i<sub>1</sub>」「2 相オン（d<sub>2</sub>−d<sub>3</sub>）で −i<sub>3</sub>」</div>
+<div>I<sub>C,rms</sub>² = ⟨(d<sub>1</sub>−d<sub>2</sub>)i<sub>1</sub>² + (d<sub>2</sub>−d<sub>3</sub>)i<sub>3</sub>²⟩<sub>θ</sub> − I<sub>dc,avg</sub>²（電池は平均だけを供給）。Kolar & Round（2006）の式と 0.05% 以内で一致</div>
+<div>P = I<sub>C,rms</sub>²·[R<sub>s</sub> + tanδ/(2πf<sub>sw</sub>C)]、　T<sub>hs</sub>：RC 1 段（基準温度 = 冷却水 + ΔT）、　寿命 L = L<sub>0</sub>·2<sup>(T<sub>0</sub>−T<sub>hs</sub>)/ΔT<sub>half</sub></sup>·(V<sub>r</sub>/V)<sup>n</sup></div>
+<div>電圧リップル：スイッチング周期内の電荷の振れ幅 ÷ C</div></div>
+<h3>STEP 8〜10　寿命・集計・生涯</h3>
+<div class="eq"><div>レインフロー（ASTM E1049）→ N<sub>f</sub> = A·ΔT<sub>j</sub><sup>β1</sup>·exp(β<sub>2</sub>/(T<sub>j,min</sub>+273))·t<sub>on</sub><sup>β3</sup>·I<sup>β4</sup>·V<sup>β5</sup>·D<sup>β6</sup>（Bayerer 2008）→ D = Σn/N<sub>f</sub></div>
+<div>生涯：Σ<sub>状況</sub>（回数 × 1 回の値）。走行は「距離 × 割合 ÷ 1 回の距離」、イベントは「年あたり回数 × 年数」、季節は冷却水温度 3 値の重み付け</div>
+<div>感度：各パラメータを +10%（温度は +5 K など）動かしたときの結果の変化（寿命消費・損失は対数比 %、温度は K）</div></div>
+<p class="small"><b>検証：</b>テスト 14 件で、Foster の定常値と厳密解、dq のトルクと制約、導通損失の解析平均、E<sub>sw</sub> のスケーリング、リップルの周波数特性、レインフロー、寿命式の単調性、平滑化、停止保持の定常温度、WLTC の距離、走行抵抗、回生の上限、Kolar の式、コンデンサの定常温度を確認しています。</p>
+
+<h2>4. 出力（アウトプット）</h2>
+<table>
+  <thead><tr><th style="width:22%">出力</th><th>中身</th><th style="width:26%">使いどころ</th></tr></thead>
+  <tbody>
+  <tr><th>サンプルレポート<br><code>out/sample_report.pdf</code></th><td>計算条件、結果の表（6 走行 × SiC/IGBT）、効率マップ、時系列（岡山・暗峠）、停止保持と低周波、fsw・冷却水のスイープ、寿命、付録 A（設計情報と計算ロジック）</td><td>限界条件での熱設計の成立性、素子の比較</td></tr>
+  <tr><th>生涯レポート<br><code>out/lifetime_report.pdf</code></th><td>使われ方の前提、状況ごとの結果、15 年間の合計（3 ユーザー）、寿命消費の内訳、Tj 滞在時間、限界走行との換算</td><td>寿命設計、信頼性試験の条件づくり、電費への影響</td></tr>
+  <tr><th>寿命シミュレータ（Web）</th><td>入力カード 12 枚（127 パラメータ）。結果はカード（SiC・IGBT・コンデンサ）と 7 種のグラフ：効きの強さ、成立範囲マップ、走行の再生、動作点マップ、熱の階段、寿命消費の累積、コンデンサ</td><td>設計の当たりづけ、議論の場での what-if</td></tr>
+  <tr><th>設計入力ガイド（Web）</th><td>概算・ベース・試作・量産の 4 フェーズ × 9 分類 × 39 項目の入力情報、入手済みチェック、計算ロジック</td><td>情報集めの段取り、チェックリスト</td></tr>
+  <tr><th>数値データ（JSON）</th><td><code>summary.json</code>（走行ごと）、<code>lifetime_summary.json</code>（状況・ユーザーごと）、<code>lt_data.json</code>（ブラウザ用の入力と感度）</td><td>他ツールへの受け渡し、比較</td></tr>
+  <tr><th>時系列（Python）</th><td><code>run()</code> の戻り値：V<sub>dc</sub>、相電流、M、力率、損失（内訳）、T<sub>j</sub>・ピーク、ケース温度、コンデンサのリップル電流 など 20 項目以上</td><td>CSV に書き出して詳細解析、実測との比較</td></tr>
+  <tr><th>図（PNG）</th><td>効率マップ、時系列、低周波、スイープ、寿命、生涯の状況・Tj 範囲・内訳・滞在時間</td><td>資料への貼り付け</td></tr>
+  </tbody>
+</table>
+
+<h2>5. 拡張性と拡張案</h2>
+<h3>作りの上での拡張しやすさ</h3>
+<ul>
+  <li><b>データの差し替え：</b>車両・モーター・素子・コンデンサは JSON で、コードを触らずに実データへ差し替えられます。走行データは CSV（t, v, wheel_force …）で、どこから来たものでも入れられます。</li>
+  <li><b>モジュールの分離：</b>モーター・素子・熱・寿命・コンデンサがファイルごとに分かれているので、1 つずつ高度化できます（例：dq 定数 → 磁束マップ）。</li>
+  <li><b>2 本立ての検証：</b>Python が基準、JavaScript がブラウザ用です。突き合わせのスクリプトがあるので、拡張しても両方の一致を確認できます。</li>
+</ul>
+<h3>拡張案（効果の大きさと規模の目安）</h3>
+<table>
+  <thead><tr><th style="width:13%">分野</th><th>拡張</th><th style="width:30%">効果</th><th style="width:7%">規模</th></tr></thead>
+  <tbody>
+  <tr><th rowspan="4">熱</th><td>Cauer 網と相互熱抵抗マトリクス（相どうし・チップどうしの熱干渉）</td><td>停止保持・1 相集中時の Tj が正確に</td><td class="c">中</td></tr>
+  <tr><td>冷却水の流量依存（R<sub>th</sub>(Q)）と冷却水の温度上昇（上流・下流）</td><td>ポンプ制御・冷却回路の順番の検討</td><td class="c">小</td></tr>
+  <tr><td>ケース側の熱サイクル（はんだ・基板の疲労）、トリップ単位の冷間始動サイクル</td><td>チップ側以外の劣化モード</td><td class="c">小</td></tr>
+  <tr><td>並列チップの電流・温度のばらつき</td><td>いちばん熱いチップでの判定</td><td class="c">中</td></tr>
+  <tr><th rowspan="3">電気・制御</th><td>SVPWM・DPWM・過変調の切り替え、電流リップル（ターンオフ電流の増加）</td><td>変調方式による損失の差（DPWM で最大約半分）</td><td class="c">中</td></tr>
+  <tr><td>温度ディレーティング・保護・低速時の fsw 低減を計算ループに入れる</td><td>実車に近い Tj（過大評価を防ぐ）、保護閾値の設計</td><td class="c">中</td></tr>
+  <tr><td>800 V 系（1200 V 素子）、主回路インダクタンスとサージ、ゲート条件 → E<sub>sw</sub></td><td>電圧系の比較、サージの成立性</td><td class="c">中</td></tr>
+  <tr><th rowspan="2">モーター</th><td>FEA の磁束マップ・電流指令 LUT の読み込み、磁石温度の補正</td><td>相電流の精度（弱め界磁域）</td><td class="c">中</td></tr>
+  <tr><td>PWM 高調波によるモーター損失</td><td>fsw とモーター効率のトレードオフ</td><td class="c">大</td></tr>
+  <tr><th rowspan="2">データ・校正</th><td>実測 LUT（E<sub>sw</sub>(I,V,T<sub>j</sub>)、R<sub>ds</sub>(I,T<sub>j</sub>)）、実測 Z<sub>th</sub>（構造関数）の読み込み</td><td>試作段階の精度（±5% 目標）</td><td class="c">小</td></tr>
+  <tr><td>実測の効率マップ・Tj・CAN ログとの比較と、係数の自動フィット</td><td>モデルの校正を半自動化</td><td class="c">中</td></tr>
+  <tr><th rowspan="2">信頼性</th><td>ワイブル分布・モンテカルロ（部品ばらつき × 使われ方の分布）</td><td>B10 寿命など、信頼度付きの判定</td><td class="c">中</td></tr>
+  <tr><td>市場・フリートの統計からの使われ方生成、充電時間（インバーターを充電に使う設計）</td><td>実際の使われ方での保証</td><td class="c">中</td></tr>
+  <tr><th>コンデンサ</th><td>バスバー経由のモジュールからの熱、ESR の周波数・温度依存、電池側への分流（インピーダンス計算）</td><td>ホットスポット温度の精度</td><td class="c">小〜中</td></tr>
+  <tr><th>連携</th><td>研究用 14 自由度モデル（<code>research/vdyn</code>）からの走行、PLECS などへの動作点の受け渡し、レポートの自動生成</td><td>車両側との一気通貫</td><td class="c">中</td></tr>
+  </tbody>
+</table>
+<p class="small">規模は目安です（小：数日、中：1〜2 週間、大：それ以上。私の見積もりで、確認はしていません）。優先度は、ディレーティングの組み込みと、実測 LUT・実測 Z<sub>th</sub> の読み込みを先にするのがおすすめです。どちらも実データを入れた瞬間に効いてきます。</p>
+
+<h2 class="pb">6. インバーター設計に必要な情報のリスト</h2>
+<p>代表値をこれらの実データに置き換えれば、このツールで実際の設計判断ができる状態になります。「概算」は方式決めに最低限必要なもの、「詳細」は部品選定以降の設計で必要なものです。各フェーズの詳しいレベル分けは、設計入力ガイド（Web）にあります。</p>
+<h3>まず最低限そろえる 12 項目（これで一次設計が回ります）</h3>
+<ol>
+  <li>車両諸元（質量・タイヤ動半径・減速比・走行抵抗）</li>
+  <li>評価する走行（規格モード＋厳しい条件：全開・最高速・坂道発進・連続登坂）と、その年間回数</li>
+  <li>冷却水の入口温度（通常・最大）と流量</li>
+  <li>電池の電圧範囲（最小・公称・最大）と内部抵抗</li>
+  <li>モーターのトルク–回転数の外形線と dq パラメータ（p、ψ<sub>m</sub>、L<sub>d</sub>、L<sub>q</sub>、R<sub>s</sub>）、電流上限</li>
+  <li>素子の種類・耐圧・チップ構成（品番の候補）</li>
+  <li>導通特性：R<sub>ds(on)</sub>(T<sub>j</sub>)、または V<sub>ce</sub>・V<sub>f</sub>(T<sub>j</sub>)</li>
+  <li>スイッチング損失：E<sub>on</sub>・E<sub>off</sub>・E<sub>rr</sub>（電流・電圧・温度依存、測定条件の R<sub>g</sub>・L<sub>σ</sub> も）</li>
+  <li>熱抵抗：Z<sub>th(j-c)</sub>（Foster 係数）と冷却器の R<sub>th(c-w)</sub></li>
+  <li>スイッチング周波数と変調方式、デッドタイム</li>
+  <li>DC リンクコンデンサ：容量、ESR、リップル電流定格、熱抵抗、定格寿命・定格電圧</li>
+  <li>判定基準：T<sub>j</sub> 上限（社内の使用上限）、寿命目標（年数・距離）、コンデンサのホットスポット上限</li>
+</ol>
+
+<h3>全体のリスト（ツールの入れ先と現在の状態）</h3>
+<table>
+  <thead><tr><th style="width:14%">分類</th><th style="width:25%">情報</th><th>具体的に必要なもの（形式）</th><th style="width:7%">必要</th><th style="width:20%">ツールの入れ先</th><th style="width:7%">現状</th></tr></thead>
+  <tbody>
+  <tr><th rowspan="5">要求・使われ方</th><td>車両諸元</td><td>質量（最大積載含む）、動半径、減速比・効率、F0/F1/F2 または CdA・C<sub>rr</sub></td><td class="c must">概算</td><td><code>vehicle_*.json</code>／Web「車両」</td><td class="c part">推定</td></tr>
+  <tr><td>走行パターン</td><td>時刻・車速・駆動力（またはトルク）・勾配の CSV。規格モード、社内耐久パターン、CAN ログ</td><td class="c must">概算</td><td><code>missions/*.csv</code></td><td class="c part">代表</td></tr>
+  <tr><td>使われ方の頻度</td><td>年間距離、状況の割合、イベント（全開・合流・坂道発進・サーキット）の回数、何パーセンタイルのユーザーを保証するか</td><td class="c must">詳細</td><td>Web「使われ方」</td><td class="c part">仮定</td></tr>
+  <tr><td>環境</td><td>冷却水温度の範囲と季節分布、外気温、標高</td><td class="c must">概算</td><td>Web「季節・冷却水」</td><td class="c part">仮定</td></tr>
+  <tr><td>寿命・保証目標</td><td>年数・距離・稼働時間、許容故障率（B10、ppm）</td><td class="c must">詳細</td><td>判定（今は相対比較）</td><td class="c no">未</td></tr>
+  <tr><th rowspan="3">電池</th><td>電圧</td><td>OCV–SOC（–温度）表、使用電圧範囲、劣化後の値</td><td class="c must">概算</td><td><code>battery.ocv_soc</code></td><td class="c part">推定</td></tr>
+  <tr><td>内部抵抗</td><td>SOC・温度ごとの 10 s 抵抗、劣化後</td><td class="c rec">詳細</td><td><code>battery.R_internal</code></td><td class="c part">推定</td></tr>
+  <tr><td>電流・電力の制限</td><td>放電・回生の上限（時間・温度・SOC 依存）</td><td class="c rec">詳細</td><td>未対応</td><td class="c no">未</td></tr>
+  <tr><th rowspan="4">モーター</th><td>dq パラメータ</td><td>p、ψ<sub>m</sub>、L<sub>d</sub>、L<sub>q</sub>、R<sub>s</sub>、電流上限、電圧利用率</td><td class="c must">概算</td><td><code>motor_*.json</code></td><td class="c part">推定</td></tr>
+  <tr><td>磁束マップ・電流指令</td><td>ψ<sub>d</sub>(i<sub>d</sub>,i<sub>q</sub>)、ψ<sub>q</sub>(i<sub>d</sub>,i<sub>q</sub>)（FEA）、ECU の i<sub>d</sub>/i<sub>q</sub> LUT</td><td class="c rec">詳細</td><td>拡張予定</td><td class="c no">未</td></tr>
+  <tr><td>損失</td><td>鉄損係数または損失マップ、磁石温度依存</td><td class="c rec">詳細</td><td><code>iron_kh</code>・<code>iron_ke</code></td><td class="c part">推定</td></tr>
+  <tr><td>外形線</td><td>電圧ごとの最大トルク・出力（短時間・連続）</td><td class="c must">概算</td><td>dq から計算（照合用）</td><td class="c ok">計算</td></tr>
+  <tr><th rowspan="6">パワー半導体</th><td>種類・構成</td><td>SiC/IGBT、耐圧、1 スイッチあたりの並列チップ数、パッケージ</td><td class="c must">概算</td><td><code>*_representative.json</code> を差し替え</td><td class="c part">代表</td></tr>
+  <tr><td>導通特性</td><td>R<sub>ds(on)</sub>(T<sub>j</sub>,I<sub>d</sub>,V<sub>gs</sub>)／V<sub>ce0</sub>・r<sub>ce</sub>・V<sub>f0</sub>・r<sub>d</sub>(T<sub>j</sub>)。max 値も</td><td class="c must">概算</td><td><code>Rds_on</code> 表／<code>Vce0</code>…</td><td class="c part">代表</td></tr>
+  <tr><td>スイッチング損失</td><td>E<sub>on</sub>・E<sub>off</sub>・E<sub>rr</sub> の基準点と I・V・T<sub>j</sub> 依存（→ 実機 DPT の表）</td><td class="c must">概算</td><td><code>switching.on/off/rr</code></td><td class="c part">代表</td></tr>
+  <tr><td>逆導通・デッドタイム</td><td>V<sub>sd</sub>（SiC）、デッドタイム</td><td class="c rec">詳細</td><td><code>V_sd</code>、<code>t_dead</code></td><td class="c part">代表</td></tr>
+  <tr><td>定格・上限</td><td>T<sub>j,max</sub>、社内の連続使用上限、短絡耐量、サージ上限</td><td class="c must">概算</td><td><code>Tj_max</code>（判定）</td><td class="c part">代表</td></tr>
+  <tr><td>温度センサ・TSEP</td><td>NTC 位置と T<sub>j</sub> までの伝達関数、TSEP の校正</td><td class="c rec">試作</td><td>未対応</td><td class="c no">未</td></tr>
+  <tr><th rowspan="4">熱経路・冷却</th><td>Z<sub>th(j-c)</sub></td><td>チップごとの Foster（または Cauer）係数。試作では過渡熱抵抗の実測</td><td class="c must">概算</td><td><code>zth_jc_switch</code>／<code>diode</code></td><td class="c part">代表</td></tr>
+  <tr><td>冷却器</td><td>R<sub>th(c-w)</sub>(流量)、時定数、圧損（CFD または実測）</td><td class="c must">概算</td><td><code>zth_ch</code>（流量依存は未）</td><td class="c part">代表</td></tr>
+  <tr><td>冷却水</td><td>流量、入口温度、冷却回路での順番、ポンプ制御</td><td class="c must">概算</td><td>入口温度のみ</td><td class="c part">一部</td></tr>
+  <tr><td>熱干渉</td><td>相どうし・チップどうしの相互熱抵抗マトリクス</td><td class="c rec">詳細</td><td>拡張予定</td><td class="c no">未</td></tr>
+  <tr><th rowspan="3">ゲート駆動・制御</th><td>スイッチング条件</td><td>f<sub>sw</sub>（運転点ごとの方針）、変調方式、V<sub>gs</sub>・R<sub>g</sub></td><td class="c must">概算</td><td><code>f_sw</code>（変調は正弦波近似）</td><td class="c part">一部</td></tr>
+  <tr><td>ディレーティング・保護</td><td>温度・電流のディレーティング曲線、OTP 閾値、ストール時の制限</td><td class="c rec">詳細</td><td>拡張予定</td><td class="c no">未</td></tr>
+  <tr><td>寄生成分</td><td>主回路インダクタンス L<sub>σ</sub>（3D 抽出 → DPT 実測）</td><td class="c rec">詳細</td><td>E<sub>sw</sub> に含める</td><td class="c no">未</td></tr>
+  <tr><th rowspan="4">DC リンクコンデンサ</th><td>電気特性</td><td>容量、ESR（周波数・温度依存）、tanδ、ESL</td><td class="c must">概算</td><td><code>dclink_*.json</code>／Web</td><td class="c part">代表</td></tr>
+  <tr><td>定格</td><td>リップル電流定格（温度ごと）、定格電圧、ホットスポット上限</td><td class="c must">概算</td><td>同上（判定）</td><td class="c part">代表</td></tr>
+  <tr><td>熱</td><td>ホットスポット → 冷却面の熱抵抗・時定数、バスバーから入る熱</td><td class="c must">詳細</td><td><code>Rth</code>、<code>tau</code>、<code>dT_ambient</code></td><td class="c part">代表</td></tr>
+  <tr><td>寿命モデル</td><td>定格寿命と基準温度、温度・電圧による加速（メーカーの寿命式）</td><td class="c rec">詳細</td><td><code>L0_h</code>、<code>T0</code>、<code>dT_half</code>、<code>n_v</code></td><td class="c part">代表</td></tr>
+  <tr><th rowspan="2">信頼性</th><td>パワーサイクル寿命</td><td>モジュールメーカーの寿命曲線、または自社試験（PCsec・PCmin）の結果</td><td class="c must">詳細</td><td>Bayerer 係数（Web「寿命モデル」）</td><td class="c part">文献</td></tr>
+  <tr><td>熱サイクル・その他</td><td>はんだ・基板の熱サイクル寿命、HTGB・H3TRB、宇宙線 FIT</td><td class="c rec">量産</td><td>拡張予定</td><td class="c no">未</td></tr>
+  <tr><th rowspan="2">検証データ</th><td>効率・温度の実測</td><td>インバーター効率マップ（パワーアナライザ）、T<sub>j</sub>（TSEP）、冷却水・コンデンサ温度</td><td class="c rec">試作</td><td>比較機能は拡張予定</td><td class="c no">未</td></tr>
+  <tr><td>実車ログ</td><td>トルク指令・回転数・相電流・電圧・NTC・冷却水温度の時系列</td><td class="c rec">試作</td><td><code>missions/*.csv</code></td><td class="c part">入力可</td></tr>
+  </tbody>
+</table>
+<p class="small">「必要」の列：<span class="must">概算</span> ＝ 方式決め（概算設計）から必須、<span class="must">詳細</span> ＝ 部品選定後（ベース設計）に必須、<span class="rec">詳細・試作・量産</span> ＝ そのフェーズで入れると精度が上がる。「現状」の列：<span class="ok">計算</span>＝ツールで計算済み、<span class="part">代表・推定・仮定・文献・一部</span>＝入れる口はあるが中身は仮の値、<span class="no">未</span>＝入れる口がまだない（5 章の拡張案）。</p>
+
+<h3>まとめ</h3>
+<div class="key"><ul>
+  <li><b>計算：</b>走行 → モーター → 素子損失 → 接合温度（周期内ピーク込み）→ パワーサイクル寿命 → DC リンクコンデンサ → 15 年の生涯集計まで、Python と Web の両方でできます。</li>
+  <li><b>方法：</b>dq モデル、電気角 72 点の損失、Foster 熱回路と Z<sub>th</sub>(jω)、レインフロー＋Bayerer、三相 PWM のコンデンサ電流です。テスト 14 件と、Python と Web の突き合わせで確認しています。</li>
+  <li><b>出力：</b>PDF 2 本（限界走行・生涯）、Web 2 つ（寿命シミュレータ・設計入力ガイド）、JSON、時系列、図です。</li>
+  <li><b>拡張：</b>優先はディレーティングの組み込みと、実測 LUT・Z<sub>th</sub> の読み込みです。その次が熱干渉、変調方式、磁束マップ、モンテカルロです。</li>
+  <li><b>設計情報：</b>まず最低限の 12 項目（車両・走行・冷却水・電池・モーター・素子の導通／スイッチング・Z<sub>th</sub>・fsw・コンデンサ・判定基準）をそろえれば、一次設計が回ります。</li>
+</ul></div>
+
+</body>
+</html>

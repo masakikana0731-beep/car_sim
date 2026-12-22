@@ -1,0 +1,966 @@
+<title>インバーター寿命シミュレータ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: control desk. Parameter rack on the left (grouped, strongest first), results on the right, key numbers in a sticky strip. */
+:root {
+  --bg: #f3f5f4; --surface: #ffffff; --sunk: #eceff0; --fg: #172029; --muted: #5b6672; --line: #d6dddd;
+  --accent: #0c6b66; --accent-soft: #dff1ee;
+  --sic: #1f6fb4; --igbt: #c8372f; --warn: #b4560a; --warn-bg: #fdf0e1; --bad: #b3261e; --bad-bg: #fbe5e3; --good: #1d7a45;
+  --bar: #0c6b66; --bar-bg: #e2e8e7;
+  --s-city: #9ecae1; --s-suburban: #6baed6; --s-highway: #2171b5; --s-mountain: #74c476; --s-merge: #fdae6b; --s-hillstart: #e6550d; --s-launch: #a63603; --s-track: #54278f;
+  --f-display: 'Zen Kaku Gothic New', 'Noto Sans JP', system-ui, sans-serif;
+  --f-body: 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1416; --surface: #172024; --sunk: #1e292d; --fg: #e5ecea; --muted: #9aa8ae; --line: #2b383d;
+  --accent: #3fb8ad; --accent-soft: #173733; --sic: #6aa9e6; --igbt: #f07a70; --warn: #f0a75a; --warn-bg: #3a2a17; --bad: #ff8a80; --bad-bg: #3d1f1d; --good: #6fd39a;
+  --bar: #3fb8ad; --bar-bg: #26353a; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1416; --surface: #172024; --sunk: #1e292d; --fg: #e5ecea; --muted: #9aa8ae; --line: #2b383d;
+  --accent: #3fb8ad; --accent-soft: #173733; --sic: #6aa9e6; --igbt: #f07a70; --warn: #f0a75a; --warn-bg: #3a2a17; --bad: #ff8a80; --bad-bg: #3d1f1d; --good: #6fd39a;
+  --bar: #3fb8ad; --bar-bg: #26353a; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 14.5px; line-height: 1.6; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.35; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(21px, 3vw, 28px); font-weight: 900; }
+h2 { font-size: 17px; font-weight: 900; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--f-mono); }
+.tab { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+
+.masthead { background: var(--surface); border-bottom: 1px solid var(--line); }
+.masthead .wrap { padding-block: 18px 14px; display: grid; gap: 4px; }
+.eyebrow { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--muted); max-width: 78ch; font-size: 13.5px; }
+
+/* sticky strip */
+.strip { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; background: var(--surface); border-bottom: 1px solid var(--line); }
+.strip .wrap { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding-block: 8px; }
+.st { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.st b { font-family: var(--f-mono); font-size: 13.5px; }
+.st .dev { font-weight: 700; }
+.status { margin-left: auto; font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 8px; align-items: center; }
+.status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.status.busy .dot { background: var(--warn); animation: pulse 1s infinite alternate; }
+@keyframes pulse { to { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .status.busy .dot { animation: none; } }
+
+.main { padding-block: 14px 60px; }
+.sh { display: none; }
+details.opt summary { cursor: pointer; color: var(--accent); }
+details.opt { display: grid; gap: 6px; }
+details.tools[open] { display: grid; gap: 10px; }
+@media (max-width: 600px) {
+  .strip .wrap { gap: 4px 10px; padding-block: 6px; }
+  .modes button { padding: 5px 12px; font-size: 13px; }
+  .st { font-size: 12px; } .st b { font-size: 12px; } .hl { display: none; } .sh { display: inline; }
+  .status { margin-left: 0; font-size: 11.5px; }
+  .masthead .lede { display: none; }
+}
+.mode { display: grid; gap: 12px; min-width: 0; }
+.modes { display: inline-flex; border: 1px solid var(--accent); border-radius: 10px; overflow: hidden; flex: none; }
+.modes button { border: 0; background: var(--surface); color: var(--accent); padding: 6px 16px; font-weight: 700; font-size: 14px; }
+.modes button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.kvs { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.cnav { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.navbtn { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 20px; line-height: 1; }
+.gchips { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; padding-block: 2px; }
+.gchips::-webkit-scrollbar { display: none; }
+.gchip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.gchip[aria-current="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.gchip .badge { margin-left: 4px; }
+.carousel { display: grid; grid-auto-flow: column; grid-auto-columns: min(100%, 440px); gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 8px; align-items: start; }
+.gcard { scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
+.gcard > header { padding: 12px 14px 6px; display: grid; gap: 2px; border-bottom: 1px solid var(--line); background: var(--sunk); }
+.gcard .g-pos { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); }
+.hint { text-align: center; }
+.chg { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.chg .chip { background: var(--accent-soft); border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .carousel { scroll-behavior: smooth; } }
+@media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* parameter rack */
+.rack { display: grid; gap: 10px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 11px; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: 3px 10px; font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+select, .search { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
+.search { flex: 1 1 160px; min-width: 0; }
+.lbl { font-size: 12px; color: var(--muted); }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.prog { height: 4px; background: var(--bar-bg); border-radius: 2px; overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+.g-name { font-family: var(--f-display); font-weight: 900; font-size: 17px; }
+.g-meta { font-size: 12px; color: var(--muted); text-align: right; }
+.g-top { font-size: 12px; color: var(--muted); }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 7px; border-radius: 4px; background: var(--warn-bg); color: var(--warn); margin-left: 6px; }
+.g-desc { font-size: 12.5px; color: var(--muted); }
+.prm { border-top: 1px solid var(--line); padding: 9px 14px; display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 4px 10px; align-items: center; }
+.prm.changed { background: var(--accent-soft); }
+.prm .nm { font-size: 13.5px; font-weight: 500; min-width: 0; }
+.prm .nm .u { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.prm .nm .live { font-size: 10.5px; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
+.prm .num { display: flex; gap: 4px; align-items: center; }
+.prm .num input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; text-align: right; font-family: var(--f-mono); font-size: 12.5px; background: var(--surface); }
+.prm .rst { border: 0; background: none; color: var(--accent); font-size: 14px; padding: 0 2px; width: 18px; }
+.prm .rst[hidden] { display: inline-block !important; visibility: hidden; }
+.prm input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+.prm .str { grid-column: 1 / -1; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); }
+.sbar { height: 6px; background: var(--bar-bg); border-radius: 3px; overflow: hidden; }
+.sbar i { display: block; height: 100%; background: var(--bar); }
+.sbar.neg i { background: var(--igbt); }
+.prm .desc { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
+.more { width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--sunk); padding: 7px; font-size: 12.5px; color: var(--accent); }
+.nores { padding: 12px 14px; font-size: 13px; color: var(--muted); }
+
+/* results */
+.res { display: grid; gap: 14px; min-width: 0; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--dc); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
+.card.SiC { --dc: var(--sic); } .card.IGBT { --dc: var(--igbt); } .card.CAP { --dc: var(--accent); }
+.kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } @media (max-width: 760px) { .kpis.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.card h2 { color: var(--dc); }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.kpi .k { font-size: 11.5px; color: var(--muted); }
+.kpi .v { font-family: var(--f-mono); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi .d { font-size: 11.5px; font-family: var(--f-mono); }
+.up { color: var(--bad); } .dn { color: var(--good); } .eq { color: var(--muted); }
+.flag { font-size: 12px; padding: 2px 8px; border-radius: 4px; }
+.flag.bad { background: var(--bad-bg); color: var(--bad); } .flag.ok { background: var(--accent-soft); color: var(--accent); }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; min-width: 640px; }
+th, td { border-bottom: 1px solid var(--line); padding: 5px 7px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+td.bad { color: var(--bad); font-weight: 700; }
+.sicc { color: var(--sic); } .igbtc { color: var(--igbt); }
+svg text { fill: var(--muted); font-family: var(--f-body); font-size: 11px; }
+.equiv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 560px) { .equiv { grid-template-columns: minmax(0, 1fr); } }
+.equiv div { background: var(--sunk); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.equiv b { display: block; font-family: var(--f-mono); font-size: 16px; }
+.warnbox { background: var(--warn-bg); color: var(--fg); border: 1px solid var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.notes { font-size: 12.5px; color: var(--muted); display: grid; gap: 4px; }
+.notes b { color: var(--fg); }
+.vtabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.vtabs button { flex: none; border: 0; background: none; padding: 8px 12px 7px; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 500; font-size: 13.5px; }
+.vtabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+.vbody { display: grid; gap: 8px; padding-top: 6px; min-width: 0; }
+.vctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.vctl select { max-width: 100%; min-width: 0; }
+.tor { cursor: pointer; outline: none; }
+.tor:hover > rect:first-of-type, .tor:focus > rect:first-of-type { fill: var(--sunk); }
+svg text.tl { fill: var(--fg); } svg .tg { fill: var(--muted); font-size: 10px; }
+.rp-read { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12.5px; min-height: 2.8em; }
+.rp-read b { font-family: var(--f-mono); }
+.hotv, .hotv b { color: var(--bad); }
+.prm.flash { outline: 3px solid var(--warn); outline-offset: -3px; }
+.empty { padding: 22px; text-align: center; border: 1px dashed var(--line); border-radius: 8px; }
+#viz { padding-top: 4px; }
+</style>
+
+<header class="masthead"><div class="wrap">
+  <div class="eyebrow">evinv ／ EV トラクションインバーター</div>
+  <h1>インバーター寿命シミュレータ</h1>
+  <p class="lede">15 年間のふつうの使われ方で、インバーターの損失・接合温度（Tj）・寿命と、DC リンクコンデンサの温度・寿命を計算します。「① 入力」でパラメータを変え、「② 結果」でグラフを見ます。カードの中は、結果への効きが強い順に並んでいます。</p>
+</div></header>
+<div class="strip"><div class="wrap" id="strip">
+  <span class="modes" role="tablist" aria-label="表示の切り替え"><button type="button" role="tab" data-mode="input" aria-selected="true">① 入力</button><button type="button" role="tab" data-mode="result" aria-selected="false">② 結果</button></span>
+  <span class="kvs" role="status" aria-live="polite">
+    <span class="st"><span class="dev sicc">SiC</span><span class="hl"> 寿命消費</span> <b id="s-sic-d">—</b></span>
+    <span class="st"><span class="dev igbtc">IGBT</span><span class="hl"> 寿命消費</span> <b id="s-igbt-d">—</b></span>
+    <span class="st">Tj<span class="hl"> ピーク</span> <b id="s-tj">—</b></span>
+    <span class="st"><span class="hl">コンデンサ</span><span class="sh">コンデンサ</span> <b id="s-cap">—</b></span>
+  </span>
+  <span class="status busy" id="status"><span class="dot"></span><span id="status-t">準備中…</span></span>
+</div></div>
+<main class="wrap main">
+  <section id="mode-input" class="mode" aria-label="入力">
+    <div class="panel">
+      <div class="row"><span class="lbl">使われ方の例</span><span id="presets" class="row"></span></div>
+      <details class="opt tools" id="tools"><summary class="small">並べ替え・検索・リセット</summary>
+      <div class="row"><span class="lbl">並べ替えの基準</span>
+        <span class="seg" id="metric"><button type="button" data-m="D">寿命消費</button><button type="button" data-m="loss">損失</button><button type="button" data-m="tj">Tj ピーク</button><button type="button" data-m="capT">コンデンサ温度</button><button type="button" data-m="capL">コンデンサ寿命</button></span>
+        <span class="seg" id="sdev"><button type="button" data-d="SiC">SiC</button><button type="button" data-d="IGBT">IGBT</button></span></div>
+      <div class="row"><input class="search" id="q" type="search" placeholder="パラメータを検索（例：Rth、fsw、勾配）" aria-label="パラメータを検索">
+        <label class="small muted"><input type="checkbox" id="onlyChanged"> 変更したものだけ</label>
+        <button type="button" class="btn" id="resetAll">すべて基準に戻す</button></div>
+      <details class="opt"><summary class="small">並び順（強さ）について</summary>
+        <p class="small muted" id="sensNote"></p>
+        <div class="row"><button type="button" class="btn" id="sensBtn">今の設定で強さを計算し直す</button><span class="small muted" id="sensProg"></span></div></details>
+      </details>
+    </div>
+    <div class="cnav"><button type="button" class="navbtn" id="gprev" aria-label="前の分類">‹</button><div class="gchips" id="gchips" role="tablist" aria-label="分類"></div><button type="button" class="navbtn" id="gnext" aria-label="次の分類">›</button></div>
+    <div id="groups" class="carousel" aria-label="パラメータのカード"></div>
+    <p class="small muted hint">左右にスワイプ（またはチップ・矢印）で分類を移動します。値を変えると、上の帯の結果がすぐ更新されます。くわしい結果は「② 結果」へ。</p>
+  </section>
+  <section id="mode-result" class="mode" aria-label="結果" hidden>
+    <div class="box chg" id="changedBar"></div>
+    <div class="res" id="top"></div><div class="box" id="viz" aria-label="グラフ"></div><div class="res" id="results"></div>
+  </section>
+</main>
+
+<script src="lt_engine.js"></script>
+<script>
+'use strict';
+const LS_KEY = 'ltx.v1';
+const app = { data: null, Q: LT.defaults(), Q0: LT.defaults(), cache: new Map(), agg: null, base: null, liveSens: {}, physSens: null, sensFor: 'default',
+              metric: 'D', sdev: 'SiC', q: '', onlyChanged: false, open: { usage: true }, more: {}, gen: 0 };
+try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s) { Object.assign(app.Q, s.Q || {}); if (s.metric) app.metric = s.metric; if (s.sdev) app.sdev = s.sdev; if (s.open) app.open = s.open; } } catch (e) {}
+const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify({ Q: app.Q, metric: app.metric, sdev: app.sdev, open: app.open })); } catch (e) {} };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (x, d = 0) => (x === null || x === undefined || !isFinite(x)) ? '—' : x.toLocaleString('ja-JP', { minimumFractionDigits: d, maximumFractionDigits: d });
+const sci = x => { if (!(x > 0)) return '0'; const e = Math.floor(Math.log10(x)); return (x / 10 ** e).toFixed(2) + '×10' + sup(e); };
+const sup = e => String(e).split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)] || (c === '-' ? '⁻' : c)).join('');
+const SITLBL = Object.fromEntries(LT.SITS.map(s => [s.key, s.label]));
+const PCOL = k => `var(--s-${k})`;
+
+/* ------------------------------------------------------------------ workers */
+const pool = { workers: [], idle: [], queue: [], pending: new Map(), ok: false, ready: 0 };
+function fallbackToMain() {
+  pool.ok = false; pool.workers.forEach(w => { try { w.terminate(); } catch (e) {} }); pool.workers = []; pool.idle = [];
+  const jobs = pool.queue.splice(0); for (const [key, cbs] of pool.pending) { const pj = pool.pendingJob && pool.pendingJob.get(key); if (pj) jobs.push(Object.assign({}, pj, { cbs })); } pool.pending.clear();
+  let i = 0; const step = () => { if (i >= jobs.length) return; const j = jobs[i++];
+    if (!app.cache.has(j.key)) app.cache.set(j.key, LT.runJob(j.Q || app.Q, app.data, j));
+    (j.cbs || [j.cb]).forEach(f => f && f()); setTimeout(step, 0); };
+  setTimeout(step, 0);
+}
+function startWorkers(data) {
+  const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+  try {
+    for (let i = 0; i < n; i++) {
+      const w = new Worker('lt_engine.js');
+      w.onmessage = e => onWorker(w, e.data);
+      w.onerror = () => { if (pool.ok) fallbackToMain(); };
+      w.postMessage({ type: 'init', data });
+      pool.workers.push(w);
+    }
+    pool.ok = true;
+    setTimeout(() => { if (pool.ok && pool.ready === 0) fallbackToMain(); }, 5000);
+  } catch (e) { pool.ok = false; }
+}
+function onWorker(w, m) {
+  if (m.type === 'ready') { pool.ready++; pool.idle.push(w); pump(); return; }
+  if (m.type === 'result') { app.cache.set(m.key, m.res); const cb = pool.pending.get(m.key); pool.pending.delete(m.key); if (cb) cb.forEach(f => f()); }
+  if (m.type === 'error') { console.error(m.msg); pool.pending.delete(m.key); }
+  if (m.type === 'done') { pool.idle.push(w); pump(); }
+}
+function pump() {
+  while (pool.idle.length && pool.queue.length) {
+    const job = pool.queue.shift(); if (app.cache.has(job.key)) { job.cb(); continue; }
+    if (pool.pending.has(job.key)) { pool.pending.get(job.key).push(job.cb); continue; }
+    pool.pending.set(job.key, [job.cb]); pool.pendingJob = pool.pendingJob || new Map(); pool.pendingJob.set(job.key, job);
+    pool.idle.shift().postMessage({ type: 'run', tag: 0, Q: job.Q, jobs: [{ key: job.key, sit: job.sit, dev: job.dev, ci: job.ci }] });
+  }
+}
+// run all missing jobs for Q; resolves when done. Falls back to the main thread when workers are unavailable.
+function compute(Q, onProg, devs, tag) {
+  const jobs = LT.jobsFor(Q, app.cache, devs);
+  return new Promise(resolve => {
+    if (!jobs.length) return resolve();
+    let left = jobs.length; const tot = jobs.length;
+    const done = () => { left--; onProg && onProg(1 - left / tot); if (left === 0) resolve(); };
+    if (pool.ok && pool.workers.length) { for (const j of jobs) pool.queue.push(Object.assign({ Q, cb: done, tag }, j)); pump(); }
+    else {
+      let i = 0; const step = () => { const j = jobs[i++]; app.cache.set(j.key, LT.runJob(Q, app.data, j)); done(); if (i < jobs.length) setTimeout(step, 0); }; setTimeout(step, 0);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ sensitivity (strength) */
+function sensOf(q) {
+  if ((q.kind === 'usage' || q.kind === 'post') && app.liveSens[q.id]) return app.liveSens[q.id];
+  if (app.physSens && app.physSens[q.id]) return { label: LT.pertLabel(q, app.Q), e: app.physSens[q.id].e };
+  const d = app.data && app.data.sens ? app.data.sens[q.id] : null;
+  return d ? { label: LT.pertLabel(q, app.Q0), e: d.e } : null;
+}
+function strength(q) { const s = sensOf(q); return s ? (s.e[app.sdev][app.metric] || 0) : 0; }
+function updateLiveSens() {
+  if (!app.agg) return;
+  const b = LT.metrics(app.agg);
+  for (const q of LT.PARAMS) {
+    if (q.kind !== 'usage' && q.kind !== 'post') continue;
+    const Q1 = LT.perturbed(app.Q, q), a = LT.aggregate(Q1, app.cache);
+    if (a) app.liveSens[q.id] = { label: LT.pertLabel(q, app.Q), e: LT.effect(b, LT.metrics(a)) };
+  }
+}
+let sensRun = null;
+async function recomputeSens() {
+  if (sensRun) { sensRun.cancel = true; return; }
+  const run = sensRun = { cancel: false }; const Qb = Object.assign({}, app.Q);
+  const phys = LT.PARAMS.filter(q => q.kind === 'phys');
+  $('sensBtn').textContent = '中止';
+  const base = LT.metrics(LT.aggregate(Qb, app.cache)); const out = {};
+  for (let i = 0; i < phys.length && !run.cancel; i++) {
+    const q = phys[i], Q1 = LT.perturbed(Qb, q);
+    $('sensProg').textContent = `${i + 1} / ${phys.length}：${q.label}`;
+    await compute(Q1, null);
+    const a = LT.aggregate(Q1, app.cache); if (a) out[q.id] = { label: LT.pertLabel(q, Qb), e: LT.effect(base, LT.metrics(a)) };
+  }
+  if (!run.cancel) { app.physSens = out; app.sensFor = 'current'; $('sensProg').textContent = '完了：今の設定での強さに並べ替えました'; }
+  else $('sensProg').textContent = '中止しました';
+  $('sensBtn').textContent = '今の設定で強さを計算し直す'; sensRun = null; renderGroups();
+}
+
+/* ------------------------------------------------------------------ parameter rack */
+const changed = q => Math.abs(app.Q[q.id] - q.def) > 1e-12;
+function fmtVal(q, v) { const dec = (String(q.step).split('.')[1] || '').length; return (+v).toFixed(Math.min(dec, 6)); }
+function strText(q) {
+  const s = sensOf(q); if (!s) return '—';
+  const v = s.e[app.sdev][app.metric] || 0, unit = (app.metric === 'tj' || app.metric === 'capT') ? ' K' : '%';
+  const name = { D: '寿命消費', loss: '損失', tj: 'Tj ピーク', capT: 'コンデンサ温度', capL: 'コンデンサ寿命' }[app.metric];
+  return `${s.label} → ${name} ${v >= 0 ? '+' : '−'}${Math.abs(v) < 0.05 ? '0' : Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0)}${unit}`;
+}
+function prmHtml(q, maxS) {
+  const v = app.Q[q.id], st = strength(q), w = maxS > 0 ? Math.min(100, Math.abs(st) / maxS * 100) : 0;
+  const live = q.kind !== 'phys' ? '<span class="live" title="再シミュレーションなしで即時に反映">即時</span>' : '';
+  return `<div class="prm${changed(q) ? ' changed' : ''}" data-id="${q.id}">
+    <label class="nm" for="n-${q.id}">${esc(q.label)}<span class="u">${esc(q.unit)}</span>${live}</label>
+    <span class="num"><input id="n-${q.id}" type="number" inputmode="decimal" step="${q.step}" min="${q.min}" max="${q.max}" value="${fmtVal(q, v)}" data-num="${q.id}"><button type="button" class="rst" data-rst="${q.id}" title="基準値 ${fmtVal(q, q.def)} に戻す" aria-label="${esc(q.label)}を基準値に戻す" ${changed(q) ? '' : 'hidden'}>↺</button></span>
+    <input type="range" id="r-${q.id}" min="${q.min}" max="${q.max}" step="${q.step}" value="${v}" data-rng="${q.id}" aria-label="${esc(q.label)}">
+    <div class="str"><span class="sbar${st < 0 ? ' neg' : ''}" title="強さ"><i style="width:${w}%"></i></span><span>${esc(strText(q))}</span></div>
+    ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}</div>`;
+}
+function renderGroups() {
+  const q = app.q.trim().toLowerCase(), G0 = $('groups'), keepLeft = G0.scrollLeft;
+  let html = '', chips = '', idx = 0; const gl = [];
+  for (const g of LT.GROUPS) {
+    let ps = LT.PARAMS.filter(p => p.group === g.id).sort((a, b) => Math.abs(strength(b)) - Math.abs(strength(a)));
+    const nCh = ps.filter(changed).length;
+    if (q) ps = ps.filter(p => (p.label + p.unit + (p.desc || '') + p.id).toLowerCase().includes(q));
+    if (app.onlyChanged) ps = ps.filter(changed);
+    if ((q || app.onlyChanged) && !ps.length) continue;
+    gl.push(g);
+  }
+  gl.forEach((g, gi) => {
+    let ps = LT.PARAMS.filter(p => p.group === g.id).sort((a, b) => Math.abs(strength(b)) - Math.abs(strength(a)));
+    const nCh = ps.filter(changed).length, nAll = ps.length;
+    if (q) ps = ps.filter(p => (p.label + p.unit + (p.desc || '') + p.id).toLowerCase().includes(q));
+    if (app.onlyChanged) ps = ps.filter(changed);
+    const showAll = q || app.onlyChanged || app.more[g.id], vis = showAll ? ps : ps.slice(0, 4);
+    const top = ps[0], maxS = Math.max(...LT.PARAMS.filter(p => p.group === g.id).map(p => Math.abs(strength(p))), 1e-9);
+    html += `<section class="gcard" data-g="${g.id}" id="card-${g.id}" aria-label="${esc(g.name)}"><header>
+      <span class="g-pos">${gi + 1} / ${gl.length}　${nAll} 個のパラメータ</span>
+      <span class="g-name">${esc(g.name)}${nCh ? `<span class="badge">${nCh} 個変更</span>` : ''}</span>
+      <span class="g-top">いちばん効く：${top ? esc(top.label) + '（' + esc(strText(top)) + '）' : '—'}</span>
+      <p class="g-desc">${esc(g.desc)}</p></header>
+      ${vis.map(p => prmHtml(p, maxS)).join('')}
+      ${!showAll && ps.length > 4 ? `<button type="button" class="more" data-more="${g.id}">残り ${ps.length - 4} 個を表示（効きが弱い順）</button>` : ''}
+      ${showAll && !q && !app.onlyChanged && ps.length > 4 ? `<button type="button" class="more" data-less="${g.id}">上位 4 個だけにする</button>` : ''}
+    </section>`;
+    chips += `<button type="button" class="gchip" data-goto="${g.id}" aria-current="false">${esc(g.name)}${nCh ? `<span class="badge">${nCh}</span>` : ''}</button>`;
+  });
+  G0.innerHTML = html || '<p class="nores panel">条件に合うパラメータがありません。</p>';
+  $('gchips').innerHTML = chips;
+  G0.scrollLeft = keepLeft; markChip();
+  $('sensNote').textContent = app.sensFor === 'current'
+    ? '強さ：今の設定で、各パラメータを少し動かしたとき（+10% など）の結果の変化です。バーの長さはカードの中での比較です。'
+    : '強さ：各パラメータを少し動かしたとき（+10% など）の結果の変化です。「即時」の付いたパラメータは今の設定で、それ以外は基準の設定で計算した値です。バーの長さはカードの中での比較です。';
+  document.querySelectorAll('#metric button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === app.metric));
+  document.querySelectorAll('#sdev button').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === app.sdev));
+}
+// highlight the chip of the card that is currently in view
+function markChip() {
+  const G0 = $('groups'), cards = [...G0.querySelectorAll('.gcard')]; if (!cards.length) return;
+  const x = G0.scrollLeft + 8; let cur = cards[0];
+  for (const c of cards) if (c.offsetLeft - G0.offsetLeft <= x) cur = c;
+  if (G0.scrollLeft + G0.clientWidth >= G0.scrollWidth - 4) cur = cards[cards.length - 1].offsetLeft - G0.offsetLeft < x + G0.clientWidth / 2 ? cur : cur;
+  document.querySelectorAll('#gchips .gchip').forEach(b => {
+    const on = b.dataset.goto === cur.dataset.g; b.setAttribute('aria-current', on);
+    if (on) { const C = $('gchips'); const l = b.offsetLeft - C.offsetLeft; if (l < C.scrollLeft || l + b.offsetWidth > C.scrollLeft + C.clientWidth) C.scrollTo({ left: l - 20 }); }
+  });
+}
+function gotoCard(id) { const c = $('card-' + id), G0 = $('groups'); if (c) G0.scrollTo({ left: c.offsetLeft - G0.offsetLeft }); }
+let chipRaf = 0;
+$('groups').addEventListener('scroll', () => { if (!chipRaf) chipRaf = requestAnimationFrame(() => { chipRaf = 0; markChip(); }); }, { passive: true });
+$('gchips').addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) gotoCard(b.dataset.goto); });
+const stepCard = dir => { const G0 = $('groups'), c = G0.querySelector('.gcard'); if (c) G0.scrollBy({ left: dir * (c.offsetWidth + 12) }); };
+$('gprev').addEventListener('click', () => stepCard(-1)); $('gnext').addEventListener('click', () => stepCard(1));
+
+/* ------------------------------------------------------------------ modes */
+function setMode(m, push) {
+  app.mode = m === 'result' ? 'result' : 'input';
+  $('mode-input').hidden = app.mode !== 'input'; $('mode-result').hidden = app.mode !== 'result';
+  document.querySelectorAll('.modes [data-mode]').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === app.mode));
+  if (push && location.hash.slice(1) !== app.mode) history.pushState(null, '', '#' + app.mode);
+  if (app.mode === 'result') { renderChanged(); if (app.agg) renderViz(); window.scrollTo(0, 0); }
+  try { localStorage.setItem(LS_KEY + '.mode', app.mode); } catch (e) {}
+}
+document.querySelector('.modes').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode, true); });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h === 'input' || h === 'result') setMode(h); });
+function renderChanged() {
+  const ch = LT.PARAMS.filter(changed);
+  $('changedBar').innerHTML = `<span class="lbl">${ch.length ? `変更中のパラメータ（${ch.length} 個）：押すと入力のその項目へ移動` : '基準の設定のままです。'}</span>` +
+    ch.map(q => `<button type="button" class="chip" data-jumpto="${q.id}">${esc(q.label)} ${fmtVal(q, app.Q[q.id])}${q.unit && q.unit !== '×' ? ' ' + esc(q.unit) : q.unit} <span class="muted">（基準 ${fmtVal(q, q.def)}）</span></button>`).join('') +
+    `<button type="button" class="btn" data-mode-go="input">← 入力へ</button>`;
+}
+$('mode-result').addEventListener('click', e => {
+  const j = e.target.closest('#changedBar [data-jumpto]'); if (j) { jumpTo(j.dataset.jumpto); return; }
+  if (e.target.closest('[data-mode-go]')) setMode('input', true);
+});
+function refreshRow(id) {
+  const q = LT.BY_ID[id], row = document.querySelector(`.prm[data-id="${id}"]`); if (!row) return;
+  row.classList.toggle('changed', changed(q));
+  const r = row.querySelector('[data-rst]'); if (r) r.hidden = !changed(q);
+}
+function setParam(id, val, from) {
+  const q = LT.BY_ID[id]; let v = +val; if (!isFinite(v)) return;
+  v = Math.min(Math.max(v, q.min), q.max); if (q.int) v = Math.round(v);
+  app.Q[id] = v; save();
+  if (from !== 'num') { const n = $('n-' + id); if (n) n.value = fmtVal(q, v); }
+  if (from !== 'rng') { const r = $('r-' + id); if (r) r.value = v; }
+  refreshRow(id); schedule(q.kind === 'phys');
+}
+const G = $('groups');
+G.addEventListener('input', e => { const t = e.target; if (t.dataset.rng) setParam(t.dataset.rng, t.value, 'rng'); else if (t.dataset.num && t.value !== '') setParam(t.dataset.num, t.value, 'num'); });
+G.addEventListener('change', e => { const t = e.target; if (t.dataset.num) { setParam(t.dataset.num, t.value, 'num'); t.value = fmtVal(LT.BY_ID[t.dataset.num], app.Q[t.dataset.num]); } });
+G.addEventListener('click', e => {
+  const r = e.target.closest('[data-rst]'); if (r) { setParam(r.dataset.rst, LT.BY_ID[r.dataset.rst].def); return; }
+  const m = e.target.closest('[data-more]'); if (m) { app.more[m.dataset.more] = true; renderGroups(); return; }
+  const l = e.target.closest('[data-less]'); if (l) { app.more[l.dataset.less] = false; renderGroups(); }
+});
+$('metric').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { app.metric = b.dataset.m; save(); renderGroups(); } });
+$('sdev').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { app.sdev = b.dataset.d; save(); renderGroups(); } });
+$('q').addEventListener('input', e => { app.q = e.target.value; renderGroups(); });
+$('onlyChanged').addEventListener('change', e => { app.onlyChanged = e.target.checked; renderGroups(); });
+$('resetAll').addEventListener('click', () => { app.Q = LT.defaults(); save(); renderGroups(); renderPresets(); schedule(true); });
+$('sensBtn').addEventListener('click', recomputeSens);
+function renderPresets() {
+  $('presets').innerHTML = Object.entries(LT.PRESETS).map(([k, p]) => {
+    const on = Object.entries(p.v).every(([id, v]) => app.Q[id] === v);
+    return `<button type="button" class="chip" data-preset="${k}" aria-pressed="${on}">${esc(p.label)}</button>`;
+  }).join('');
+}
+$('presets').addEventListener('click', e => { const b = e.target.closest('[data-preset]'); if (!b) return; Object.assign(app.Q, LT.PRESETS[b.dataset.preset].v); save(); renderGroups(); renderPresets(); schedule(false); });
+
+/* ------------------------------------------------------------------ compute scheduling */
+let timer = null;
+function schedule(phys) {
+  renderPresets();
+  clearTimeout(timer);
+  timer = setTimeout(run, phys ? 250 : 0);
+}
+async function run() {
+  if (!app.data || !app.base) return;
+  const gen = ++app.gen, Q = Object.assign({}, app.Q);
+  const need = LT.jobsFor(Q, app.cache).length;
+  if (need) setStatus(true, `計算中… 0 / ${need}`);
+  await compute(Q, f => { if (gen === app.gen) setStatus(true, `計算中… ${Math.round(f * need)} / ${need}`); });
+  if (gen !== app.gen) return;
+  app.agg = LT.aggregate(Q, app.cache);
+  updateLiveSens();
+  setStatus(false, sameAsBase() ? '基準の設定' : `${countChanged()} 個のパラメータを変更中`);
+  renderResults(); renderViz(true);
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#groups')) updateStrengths(); else renderGroups();
+}
+// update strength bars and texts in place (re-sorting waits for the next full render, so dragging is not interrupted)
+function updateStrengths() {
+  const gmax = {}; for (const p of LT.PARAMS) gmax[p.group] = Math.max(gmax[p.group] || 1e-9, Math.abs(strength(p)));
+  document.querySelectorAll('.prm[data-id]').forEach(row => {
+    const q = LT.BY_ID[row.dataset.id], st = strength(q), maxS = gmax[q.group], bar = row.querySelector('.sbar'), txt = row.querySelector('.str > span:last-child');
+    if (bar) { bar.classList.toggle('neg', st < 0); bar.firstElementChild.style.width = Math.min(100, Math.abs(st) / maxS * 100) + '%'; }
+    if (txt) txt.textContent = strText(q);
+  });
+}
+const countChanged = () => LT.PARAMS.filter(changed).length;
+const sameAsBase = () => countChanged() === 0;
+function setStatus(busy, t) { $('status').classList.toggle('busy', busy); $('status-t').textContent = t; }
+
+/* ------------------------------------------------------------------ results */
+function delta(v, b, mode) {
+  if (!(isFinite(v) && isFinite(b))) return '';
+  if (mode === 'K') { const d = v - b; return Math.abs(d) < 0.05 ? '<span class="eq">基準と同じ</span>' : `<span class="${d > 0 ? 'up' : 'dn'}">基準比 ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} K</span>`; }
+  if (mode === 'eff') { const d = (v - b) * 100; return Math.abs(d) < 0.005 ? '<span class="eq">基準と同じ</span>' : `<span class="${d > 0 ? 'dn' : 'up'}">基準比 ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(2)} pt</span>`; }
+  const r = b > 0 ? v / b : NaN; if (!isFinite(r)) return '';
+  if (Math.abs(r - 1) < 0.0005) return '<span class="eq">基準と同じ</span>';
+  const good = mode === 'eff' ? r > 1 : r < 1;
+  return `<span class="${good ? 'dn' : 'up'}">基準比 ×${r.toFixed(r > 10 ? 0 : 2)}</span>`;
+}
+function card(dev) {
+  const T = app.agg.tot[dev], B = app.base ? app.base.tot[dev] : T;
+  const over = T.tjPeak > T.tjmax;
+  const tops = Object.entries(T.share).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${SITLBL[k]} ${(v * 100).toFixed(0)}%`).join('、');
+  return `<article class="card ${dev}"><div class="row" style="justify-content:space-between"><h2>${dev === 'SiC' ? 'SiC MOSFET' : 'Si IGBT'}</h2>
+    <span class="flag ${over ? 'bad' : 'ok'}">${over ? `Tj 上限 ${T.tjmax}°C を超える状況あり` : `Tj は上限 ${T.tjmax}°C 以内`}</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">寿命消費（相対値）</div><div class="v">${sci(T.D)}</div><div class="d">${delta(T.D, B.D)}</div></div>
+      <div class="kpi"><div class="k">Tj ピーク（夏・最悪の状況：${SITLBL[T.tjPeakSit] || '—'}）</div><div class="v">${fmt(T.tjPeak, 0)}°C</div><div class="d">${delta(T.tjPeak, B.tjPeak, 'K')}</div></div>
+      <div class="kpi"><div class="k">${fmt(app.Q.years)} 年間の損失</div><div class="v">${fmt(T.loss_kWh, 0)} kWh</div><div class="d">${delta(T.loss_kWh, B.loss_kWh)}　電気代 ${fmt(T.cost / 1e4, 1)} 万円</div></div>
+      <div class="kpi"><div class="k">インバーター効率（力行）</div><div class="v">${fmt(T.eff * 100, 2)}%</div><div class="d">${delta(T.eff, B.eff, 'eff')}</div></div>
+    </div>
+    <p class="small muted">寿命消費の主な原因：${tops || '—'}</p></article>`;
+}
+function shareSvg() {
+  const W = 640, H = 92, x0 = 46, x1 = W - 8; let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="寿命消費の内訳">`;
+  LT.DEVS.forEach((dev, i) => {
+    const y = 10 + i * 40; let x = x0; const T = app.agg.tot[dev];
+    s += `<text x="0" y="${y + 17}">${dev}</text>`;
+    for (const st of LT.SITS) {
+      const f = T.share[st.key] || 0; if (f <= 0) continue; const w = f * (x1 - x0);
+      s += `<rect x="${x}" y="${y}" width="${Math.max(w, 0.5)}" height="26" fill="${PCOL(st.key)}"><title>${st.label} ${(f * 100).toFixed(1)}%</title></rect>`;
+      if (w > 34) s += `<text x="${x + w / 2}" y="${y + 17}" text-anchor="middle" style="fill:#111;font-size:11px">${(f * 100).toFixed(0)}%</text>`;
+      x += w;
+    }
+  });
+  return s + '</svg>';
+}
+function histSvg() {
+  const W = 640, H = 220, L = 48, R = 8, Tp = 10, B = 34, n = LT.NBIN;
+  const vals = LT.DEVS.map(d => app.agg.tot[d].hist), pos = vals.flat().filter(v => v > 0);
+  if (!pos.length) return '';
+  const lmax = Math.ceil(Math.log10(Math.max(...pos))), lmin = Math.max(lmax - 6, Math.floor(Math.log10(Math.min(...pos))));
+  const y = v => v <= 0 ? H - B : Tp + (H - B - Tp) * (1 - (Math.log10(v) - lmin) / (lmax - lmin));
+  const bw = (W - L - R) / n;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Tj の滞在時間">`;
+  for (let e = lmin; e <= lmax; e++) { const yy = y(10 ** e); s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">10${sup(e)}</text>`; }
+  vals.forEach((h, di) => h.forEach((v, b) => { if (v <= 10 ** lmin) return; const x = L + b * bw + di * bw / 2 + 0.5, yy = Math.min(Math.max(y(v), Tp), H - B); s += `<rect x="${x}" y="${yy}" width="${bw / 2 - 1}" height="${H - B - yy}" fill="var(--${LT.DEVS[di] === 'SiC' ? 'sic' : 'igbt'})"><title>${LT.DEVS[di]} ${LT.EDGES0 + b * 5}–${LT.EDGES0 + b * 5 + 5}°C：${v.toFixed(v < 1 ? 3 : 0)} h</title></rect>`; }));
+  for (let t = 25; t <= 175; t += 25) { const x = L + (t - LT.EDGES0) / LT.EDGE_STEP * bw; s += `<text x="${x}" y="${H - B + 16}" text-anchor="middle">${t}</text>`; }
+  const xm = L + (app.Q.sic_tjmax - LT.EDGES0) / LT.EDGE_STEP * bw; s += `<line x1="${xm}" x2="${xm}" y1="${Tp}" y2="${H - B}" stroke="var(--fg)" stroke-dasharray="4 3"/>`;
+  s += `<text x="${(L + W) / 2}" y="${H - 4}" text-anchor="middle">Tj（周期平均）[°C]　縦軸：生涯の滞在時間 [h]（対数）</text>`;
+  return s + '</svg>';
+}
+function sitTable() {
+  const rows = LT.SITS.map(s => {
+    const a = app.agg.sit[s.key + '|SiC'], b = app.agg.sit[s.key + '|IGBT'], km = s.kind === 'km';
+    const per = x => km ? x / a.dist : x;
+    const tj = (x, dev) => `<td class="${x > (dev === 'SiC' ? app.Q.sic_tjmax : app.Q.igbt_tjmax) ? 'bad' : ''}">${fmt(x, 0)}</td>`;
+    return `<tr><td>${s.label}<div class="small muted">${s.spec}</div></td><td>${km ? fmt(a.count * a.dist, 0) + ' km' : fmt(a.count, 0) + ' 回'}</td><td>${km ? '/km' : '/回'}</td>
+      <td>${fmt(per(a.loss_Wh), 2)}</td><td>${fmt(per(b.loss_Wh), 2)}</td>${tj(a.tjPeakHot, 'SiC')}${tj(b.tjPeakHot, 'IGBT')}<td>${sci(per(a.D))}</td><td>${sci(per(b.D))}</td><td>${fmt(a.Ipk, 0)}</td></tr>`;
+  }).join('');
+  return `<div class="scroll"><table><thead><tr><th>状況</th><th>生涯の量</th><th>単位</th><th class="sicc">損失 SiC [Wh]</th><th class="igbtc">損失 IGBT [Wh]</th><th class="sicc">Tj ピーク SiC</th><th class="igbtc">Tj ピーク IGBT</th><th class="sicc">寿命消費 SiC</th><th class="igbtc">寿命消費 IGBT</th><th>相電流ピーク [A]</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function renderResults() {
+  if (!app.agg || !app.base) return;
+  const S = app.agg.tot.SiC, I = app.agg.tot.IGBT;
+  $('s-sic-d').innerHTML = `${sci(S.D)} ${delta(S.D, app.base.tot.SiC.D)}`;
+  $('s-igbt-d').innerHTML = `${sci(I.D)} ${delta(I.D, app.base.tot.IGBT.D)}`;
+  $('s-tj').innerHTML = `<span class="sicc">${fmt(S.tjPeak, 0)}</span> / <span class="igbtc ${I.tjPeak > I.tjmax ? 'up' : ''}">${fmt(I.tjPeak, 0)}</span>°C`;
+  $('s-cap').innerHTML = `<span class="${S.capThs > app.Q.cap_thsmax || S.capIrms > app.Q.cap_irated ? 'up' : ''}">${fmt(S.capThs, 0)}°C・${fmt(S.capIrms, 0)} A</span>`;
+  if (app.mode === 'result') renderChanged();
+  const infeas = Math.max(S.infeas, I.infeas);
+  $('top').innerHTML = `
+    ${infeas > 0.01 ? `<p class="warnbox">要求トルクを出せない時間が最大 ${(infeas * 100).toFixed(1)}% あります（モーターの電圧・電流の制限）。その間の電流・損失は、制限いっぱいの値で計算しています。</p>` : ''}
+    <div class="cards">${card('SiC')}${card('IGBT')}</div>${capCard()}`;
+  $('results').innerHTML = `
+    <div class="box"><h2>寿命消費の内訳</h2>${shareSvg()}
+      <div class="legend">${LT.SITS.map(s => `<span><i style="background:${PCOL(s.key)}"></i>${s.label}</span>`).join('')}</div></div>
+    <div class="box"><h2>限界走行との換算（SiC）</h2><div class="equiv">
+      <div>サーキット 1 周の寿命消費<b>${fmt(S.trackKm, 0)} km</b>ふつうの走行（イベント除く）の距離に換算</div>
+      <div>全開加速 1 回の寿命消費<b>${fmt(S.launchKm, 0)} km</b>同じく距離に換算</div>
+      <div>生涯の寿命消費（イベント込み）<b>${fmt(S.lifeLaps, 0)} 周</b>サーキットの周回数に換算</div></div></div>
+    <div class="box"><h2>状況ごとの結果</h2><p class="small muted">損失・寿命消費は 1 km または 1 回あたり（季節の重み付け平均）。Tj ピークは夏（冷却水 ${app.Q.cool_summer}°C）の周期内ピークで、赤は上限超えです。</p>${sitTable()}</div>
+    <div class="box"><h2>生涯の Tj 滞在時間</h2><div class="legend"><span><i style="background:var(--sic)"></i>SiC</span><span><i style="background:var(--igbt)"></i>IGBT</span><span>破線：Tj 上限</span></div>${histSvg()}</div>
+    <div class="notes"><p><b>前提：</b>車両・モーター・素子・冷却の基準値は代表値・推定値で、実在製品のデータではありません。使われ方の基準値（平均的なユーザー）も仮定です。</p>
+      <p><b>寿命消費：</b>Si IGBT モジュール向けの文献式（Bayerer）による相対値です。絶対寿命や合否には使えません。</p>
+      <p><b>計算：</b>Python 版 evinv を移植したもので、基準設定では Python の結果と一致しています（損失 0.7% 以内、Tj 0.1 K 以内）。全開加速とサーキットは、ブラウザ版の記録した駆動力を使うため、車両質量・走行抵抗・回生上限の変更は効きません。</p></div>`;
+}
+
+/* ------------------------------------------------------------------ visual views (tabs) */
+const VIZ_TABS = [['tornado', '効きの強さ'], ['sweep', '成立範囲マップ'], ['replay', '走行の再生'], ['opmap', '動作点マップ'], ['stack', '熱の階段'], ['cum', '寿命消費の累積'], ['cap', 'コンデンサ']];
+app.viz = Object.assign({ tab: 'tornado', torN: 20,
+  sw: { x: 'sic_rjc', y: 'cool_summer', metric: 'tj', dev: 'SiC', n: 5, range: 'rel', res: null, running: false, prog: '' },
+  rp: { sit: 'launch', dev: 'IGBT', ci: 2, trace: null, key: null, pos: 0, playing: false, speed: 1, loading: false },
+  om: { dev: 'SiC', vdc: null, hide: {}, map: null, mapKey: null }, st: { dev: 'IGBT' }, cu: { dev: 'SiC' } }, (() => { try { return { tab: (JSON.parse(localStorage.getItem(LS_KEY + '.viz') || '{}').tab) || 'tornado' }; } catch (e) { return {}; } })());
+const saveViz = () => { try { localStorage.setItem(LS_KEY + '.viz', JSON.stringify({ tab: app.viz.tab })); } catch (e) {} };
+const SEASONS = () => [['冬', app.Q.cool_winter], ['春・秋', app.Q.cool_mid], ['夏', app.Q.cool_summer]];
+const devSeg = (name, cur) => `<span class="seg" data-seg="${name}">${LT.DEVS.map(d => `<button type="button" data-v="${d}" aria-pressed="${cur === d}">${d}</button>`).join('')}</span>`;
+const PAL_SEQ = ['#30123b', '#4145ab', '#2ab0f0', '#40f39b', '#c3f134', '#fdb42f', '#e4460a', '#7a0403'];   // turbo-like, readable on both themes
+const PAL_DIV = ['#2166ac', '#67a9cf', '#d1e5f0', '#f7f7f7', '#fddbc7', '#ef8a62', '#b2182b'];
+const PAL_EFF = ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'];
+function ramp(pal, f) {
+  f = Math.min(Math.max(f, 0), 1); const x = f * (pal.length - 1), i = Math.min(Math.floor(x), pal.length - 2), u = x - i;
+  const h = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)), a = h(pal[i]), b = h(pal[i + 1]);
+  return '#' + a.map((v, k) => Math.round(v + (b[k] - v) * u).toString(16).padStart(2, '0')).join('');
+}
+const inkOn = hex => { const [r, g, b] = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)); return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff'; };
+function ticks(lo, hi, n = 5) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => span / k <= n) || raw;
+  const out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-9; v += st) out.push(+v.toFixed(10)); return out;
+}
+const fmtN = v => Math.abs(v) >= 1000 ? fmt(v, 0) : Math.abs(v) >= 10 ? (+v.toFixed(1)).toString() : (+v.toPrecision(3)).toString();
+function paramOptions(sel) {
+  return LT.GROUPS.map(g => `<optgroup label="${esc(g.name)}">${LT.PARAMS.filter(p => p.group === g.id).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.label)}${p.unit ? '［' + esc(p.unit) + '］' : ''}</option>`).join('')}</optgroup>`).join('');
+}
+function jumpTo(id) {
+  const q = LT.BY_ID[id]; if (!q) return;
+  setMode('input', true);
+  app.q = ''; $('q').value = ''; app.onlyChanged = false; $('onlyChanged').checked = false; app.more[q.group] = true; renderGroups();
+  const G0 = $('groups'), card = $('card-' + q.group); if (card) { G0.style.scrollBehavior = 'auto'; G0.scrollLeft = card.offsetLeft - G0.offsetLeft; G0.style.scrollBehavior = ''; markChip(); }
+  const row = document.querySelector(`.prm[data-id="${id}"]`);
+  if (row) { row.scrollIntoView({ block: 'center', inline: 'nearest' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); const inp = row.querySelector('input[type=number]'); if (inp) inp.focus({ preventScroll: true }); }
+}
+
+function renderViz(fromCompute) {
+  const V = app.viz, el = $('viz'); if (!app.agg) { el.innerHTML = '<p class="muted small">計算が終わるとグラフを表示します。</p>'; return; }
+  if (fromCompute && V.tab === 'replay' && V.rp.trace) { loadTrace(); }
+  const tabs = `<div class="vtabs" role="tablist">${VIZ_TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${V.tab === k}">${l}</button>`).join('')}</div>`;
+  const body = { tornado: vTornado, sweep: vSweep, replay: vReplay, opmap: vOpmap, stack: vStack, cum: vCum, cap: vCap }[V.tab]();
+  el.innerHTML = tabs + `<div class="vbody">${body}</div>`;
+  if (V.tab === 'replay') { if (!V.rp.trace && !V.rp.loading) loadTrace(); drawPlayhead(); }
+}
+
+/* ① tornado ------------------------------------------------------------------------------------- */
+function vTornado() {
+  const V = app.viz, unit = (app.metric === 'tj' || app.metric === 'capT') ? ' K' : '%', mname = { D: '寿命消費', loss: '損失', tj: 'Tj ピーク', capT: 'コンデンサ温度', capL: 'コンデンサ寿命' }[app.metric];
+  let items = LT.PARAMS.map(q => ({ q, v: strength(q) })).filter(o => Math.abs(o.v) >= 0.05).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+  const nAll = items.length; if (V.torN !== 'all') items = items.slice(0, V.torN);
+  const W = 680, rh = 20, L = 250, R = 56, H = items.length * rh + 30, cx = L + (W - L - R) / 2, half = (W - L - R) / 2;
+  const mx = Math.max(...items.map(o => Math.abs(o.v)), 1e-9), GN = Object.fromEntries(LT.GROUPS.map(g => [g.id, g.name]));
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="パラメータの効きの強さ">`;
+  s += `<line x1="${cx}" x2="${cx}" y1="14" y2="${H - 4}" stroke="var(--line)"/><text x="${cx - 6}" y="10" text-anchor="end">良くなる ←</text><text x="${cx + 6}" y="10">→ 悪くなる</text>`;
+  items.forEach((o, i) => {
+    const y = 18 + i * rh, w = Math.abs(o.v) / mx * half, x = o.v >= 0 ? cx : cx - w, col = o.v >= 0 ? 'var(--bad)' : 'var(--good)';
+    const s0 = sensOf(o.q);
+    s += `<g class="tor" data-jump="${o.q.id}" tabindex="0" role="button" aria-label="${esc(o.q.label)}へ移動">
+      <rect x="0" y="${y - 2}" width="${W}" height="${rh}" fill="transparent"/>
+      <text x="${L - 8}" y="${y + 12}" text-anchor="end" class="tl">${esc(o.q.label.length > 15 ? o.q.label.slice(0, 14) + '…' : o.q.label)}<tspan class="tg"> ${esc(GN[o.q.group].length > 7 ? GN[o.q.group].slice(0, 6) + '…' : GN[o.q.group])}</tspan></text>
+      <rect x="${x}" y="${y + 2}" width="${Math.max(w, 1)}" height="${rh - 6}" rx="2" fill="${col}" opacity=".85"/>
+      <text x="${o.v >= 0 ? cx + w + 4 : cx - w - 4}" y="${y + 12}" text-anchor="${o.v >= 0 ? 'start' : 'end'}">${o.v >= 0 ? '+' : '−'}${Math.abs(o.v).toFixed(Math.abs(o.v) < 10 ? 1 : 0)}${unit}</text>
+      <title>${esc(o.q.label)}：${esc(s0 ? s0.label : '')} → ${mname} ${o.v.toFixed(2)}${unit}</title></g>`;
+  });
+  s += '</svg>';
+  return `<div class="vctl"><span class="lbl">指標</span><span class="seg" data-seg="metric">${[['D', '寿命消費'], ['loss', '損失'], ['tj', 'Tj ピーク'], ['capT', 'コンデンサ温度'], ['capL', 'コンデンサ寿命']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${app.metric === k}">${l}</button>`).join('')}</span>
+    ${devSeg('sdev', app.sdev)}<span class="lbl">表示数</span><span class="seg" data-seg="torN">${[[20, '20'], [40, '40'], ['all', `全部（${nAll}）`]].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${V.torN == k}">${l}</button>`).join('')}</span></div>
+    <p class="small muted">全パラメータを、少し動かしたとき（+10% など）の ${mname} の変化の大きい順に並べています（${app.sdev}）。棒を押すと、そのパラメータのスライダーへ移動します。</p>${s}`;
+}
+
+/* ② sweep heatmap -------------------------------------------------------------------------------- */
+function sweepAxis(id, n, mode) {
+  const q = LT.BY_ID[id], v = app.Q[id];
+  let lo = mode === 'full' || v === 0 ? q.min : Math.max(q.min, v < 0 ? v * 1.5 : v * 0.5), hi = mode === 'full' || v === 0 ? q.max : Math.min(q.max, v < 0 ? v * 0.5 : v * 1.5);
+  if (q.unit === '°C' && mode !== 'full') { lo = Math.max(q.min, v - 20); hi = Math.min(q.max, v + 20); }
+  let a = Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
+  if (q.int) a = [...new Set(a.map(Math.round))];
+  return a;
+}
+function vSweep() {
+  const S = app.viz.sw, qx = LT.BY_ID[S.x], qy = LT.BY_ID[S.y];
+  const slow = [qx, qy].some(q => q.kind === 'phys');
+  const ctl = `<div class="vctl"><label class="lbl" for="sw-x">横軸</label><select id="sw-x" data-sw="x">${paramOptions(S.x)}</select>
+      <label class="lbl" for="sw-y">縦軸</label><select id="sw-y" data-sw="y">${paramOptions(S.y)}</select></div>
+    <div class="vctl"><span class="lbl">指標</span><span class="seg" data-seg="swm">${[['tj', 'Tj ピーク'], ['D', '寿命消費'], ['loss', '損失'], ['capT', 'コンデンサ温度'], ['capL', 'コンデンサ寿命']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${S.metric === k}">${l}</button>`).join('')}</span>
+      ${devSeg('swdev', S.dev)}<span class="lbl">範囲</span><span class="seg" data-seg="swr"><button type="button" data-v="rel" aria-pressed="${S.range === 'rel'}">今の値 ±50%</button><button type="button" data-v="full" aria-pressed="${S.range === 'full'}">最小〜最大</button></span>
+      <span class="lbl">分割</span><span class="seg" data-seg="swn">${[5, 7, 9].map(k => `<button type="button" data-v="${k}" aria-pressed="${S.n === k}">${k}×${k}</button>`).join('')}</span>
+      <button type="button" class="btn primary" id="sw-run">${S.running ? '中止' : '計算する'}</button><span class="small muted" id="sw-prog">${esc(S.prog)}</span></div>
+    <p class="small muted">${slow ? '物理パラメータを含むので、1 枚に数十秒〜数分かかります。' : '使われ方・寿命モデルだけなので、すぐに計算できます。'}温度の範囲は「今の値 ±20°C」です。○ が今の設定です。${S.metric === 'tj' ? '赤枠のマスは Tj 上限を超えます。' : S.metric === 'capT' ? '赤枠のマスはホットスポット温度の上限を超えます。' : ''}</p>`;
+  return ctl + (S.res ? sweepSvg(S.res) : '<p class="empty small muted">2 つのパラメータを選んで「計算する」を押してください。</p>');
+}
+function sweepSvg(r) {
+  const qx = LT.BY_ID[r.x], qy = LT.BY_ID[r.y], nx = r.xv.length, ny = r.yv.length;
+  const W = 640, L = 70, B = 46, Tp = 8, Rr = 70, H = 380, cw = (W - L - Rr) / nx, ch = (H - B - Tp) / ny;
+  const vals = r.vals.flat().filter(v => v !== null && isFinite(v));
+  const RAT = r.metric === 'D' || r.metric === 'capL', TMP = r.metric === 'tj' || r.metric === 'capT';
+  const tr = v => RAT ? Math.log10(v / r.ref) : v;
+  let lo, hi; if (RAT) { const m = Math.max(...vals.map(v => Math.abs(tr(v))), 0.05); lo = -m; hi = m; } else { lo = Math.min(...vals); hi = Math.max(...vals); if (hi - lo < 1e-9) hi = lo + 1; }
+  const col = v => RAT ? ramp(PAL_DIV, (tr(v) - lo) / (hi - lo)) : ramp(PAL_SEQ, (v - lo) / (hi - lo));
+  const lab = v => RAT ? '×' + (v / r.ref).toPrecision(2) : TMP ? v.toFixed(0) : fmtN(v);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="成立範囲マップ">`;
+  r.vals.forEach((row, j) => row.forEach((v, i) => {
+    const x = L + i * cw, y = Tp + (ny - 1 - j) * ch;
+    if (v === null) { s += `<rect x="${x}" y="${y}" width="${cw - 1}" height="${ch - 1}" fill="var(--sunk)"/>`; return; }
+    const c = col(v), over = TMP && v > r.tjmax;
+    s += `<rect x="${x}" y="${y}" width="${cw - 1}" height="${ch - 1}" fill="${c}" ${over ? 'stroke="var(--bad)" stroke-width="2.5"' : ''}><title>${esc(qx.label)} ${fmtN(r.xv[i])} / ${esc(qy.label)} ${fmtN(r.yv[j])}：${lab(v)}</title></rect>`;
+    if (cw > 44 && ch > 22) s += `<text x="${x + cw / 2}" y="${y + ch / 2 + 4}" text-anchor="middle" style="fill:${inkOn(c)};font-size:11px">${lab(v)}</text>`;
+  }));
+  r.xv.forEach((v, i) => { if (nx <= 7 || i % 2 === 0) s += `<text x="${L + i * cw + cw / 2}" y="${H - B + 15}" text-anchor="middle">${fmtN(v)}</text>`; });
+  r.yv.forEach((v, j) => { if (ny <= 7 || j % 2 === 0) s += `<text x="${L - 6}" y="${Tp + (ny - 1 - j) * ch + ch / 2 + 4}" text-anchor="end">${fmtN(v)}</text>`; });
+  s += `<text x="${L + (W - L - Rr) / 2}" y="${H - 8}" text-anchor="middle">${esc(qx.label)}${qx.unit ? ' [' + esc(qx.unit) + ']' : ''}</text>`;
+  s += `<text transform="translate(14 ${Tp + (H - B - Tp) / 2}) rotate(-90)" text-anchor="middle">${esc(qy.label)}${qy.unit ? ' [' + esc(qy.unit) + ']' : ''}</text>`;
+  // current point
+  const fx = v => { const a = r.xv; if (a.length < 2) return 0.5; return (v - a[0]) / (a[a.length - 1] - a[0]) * (a.length - 1) + 0.5; };
+  const fy = v => { const a = r.yv; if (a.length < 2) return 0.5; return (v - a[0]) / (a[a.length - 1] - a[0]) * (a.length - 1) + 0.5; };
+  const cxp = L + fx(r.cur[0]) * cw, cyp = Tp + (ny - fy(r.cur[1])) * ch;
+  const rr = Math.min(cw, ch) * 0.42;
+  if (cxp >= L && cxp <= W - Rr && cyp >= Tp && cyp <= H - B) s += `<circle cx="${cxp}" cy="${cyp}" r="${rr}" fill="none" stroke="#fff" stroke-width="4"/><circle cx="${cxp}" cy="${cyp}" r="${rr}" fill="none" stroke="#111" stroke-width="2"><title>今の設定</title></circle>`;
+  // colour bar
+  const bx = W - Rr + 16, bh = H - B - Tp;
+  for (let k = 0; k < 40; k++) s += `<rect x="${bx}" y="${Tp + bh * (1 - (k + 1) / 40)}" width="14" height="${bh / 40 + 0.5}" fill="${RAT ? ramp(PAL_DIV, k / 39) : ramp(PAL_SEQ, k / 39)}"/>`;
+  const cbl = RAT ? [['×' + (10 ** hi).toPrecision(2), Tp + 8], ['×1', Tp + bh / 2 + 4], ['×' + (10 ** lo).toPrecision(2), Tp + bh]] : [[lab(hi), Tp + 8], [lab(lo), Tp + bh]];
+  cbl.forEach(([t, y]) => { s += `<text x="${bx + 18}" y="${y}">${t}</text>`; });
+  s += '</svg>';
+  const stale = JSON.stringify(r.Qsig) !== JSON.stringify(sweepSig());
+  return (stale ? '<p class="small" style="color:var(--warn)">パラメータが変わったので、この地図は古い設定のものです。もう一度「計算する」を押してください。</p>' : '') +
+    `<p class="small muted">${r.dev}・${{ tj: 'Tj ピーク（夏）[°C]', D: '寿命消費（今の設定との比）', loss: `${app.Q.years} 年間の損失 [kWh]`, capT: 'コンデンサのホットスポット最高温度（夏）[°C]', capL: 'コンデンサの寿命消費（今の設定との比）' }[r.metric]}</p>` + s;
+}
+const sweepSig = () => { const S = app.viz.sw, o = Object.assign({}, app.Q); delete o[S.x]; delete o[S.y]; return o; };
+async function runSweep() {
+  const S = app.viz.sw;
+  if (S.running) { S.running = false; S.token = null; pool.queue = pool.queue.filter(j => j.tag !== 'sweep'); S.prog = '中止しました'; renderViz(); return; }
+  if (S.x === S.y) { S.prog = '横軸と縦軸に別のパラメータを選んでください'; renderViz(); return; }
+  S.running = true; const token = {}; S.token = token;
+  const xv = sweepAxis(S.x, S.n, S.range), yv = sweepAxis(S.y, S.n, S.range), dev = S.dev, metric = S.metric;
+  const vals = yv.map(() => xv.map(() => null)); let done = 0; const tot = xv.length * yv.length;
+  S.prog = `0 / ${tot}`; renderViz();
+  const refQ = Object.assign({}, app.Q);
+  const cells = []; yv.forEach((y, j) => xv.forEach((x, i) => cells.push({ i, j, Q: Object.assign({}, app.Q, { [S.x]: x, [S.y]: y }) })));
+  await Promise.all(cells.map(async c => {
+    await compute(c.Q, null, [dev], 'sweep');
+    if (S.token !== token) return;
+    const a = LT.aggregate(c.Q, app.cache, [dev]);
+    if (a) { const T = a.tot[dev]; vals[c.j][c.i] = { tj: T.tjPeak, D: T.D, loss: T.loss_kWh, capT: T.capThs, capL: T.capLife }[metric]; }
+    done++; const pe = $('sw-prog'); if (pe) pe.textContent = `${done} / ${tot}`; S.prog = `${done} / ${tot}`;
+  }));
+  if (S.token !== token || !S.running) return;
+  const ra = LT.aggregate(refQ, app.cache, [dev]);
+  const ref = ra ? (metric === 'capL' ? ra.tot[dev].capLife : ra.tot[dev].D) : 1;
+  S.res = { x: S.x, y: S.y, xv, yv, vals, metric, dev, ref, cur: [refQ[S.x], refQ[S.y]], tjmax: metric === 'capT' ? refQ.cap_thsmax : (dev === 'SiC' ? refQ.sic_tjmax : refQ.igbt_tjmax), Qsig: sweepSig() };
+  S.running = false; S.prog = '完了'; renderViz();
+}
+
+/* ③ replay ---------------------------------------------------------------------------------------- */
+const traceCache = new Map(); let traceWorker = null, traceTag = 0;
+function traceJob() { const R = app.viz.rp; return { sit: R.sit, dev: R.dev, ci: R.ci, key: LT.physKey(app.Q, R.sit, R.dev, R.ci) }; }
+function loadTrace() {
+  const R = app.viz.rp, job = traceJob();
+  if (R.key === job.key && R.trace) return;
+  if (traceCache.has(job.key)) { setTrace(job.key, traceCache.get(job.key)); return; }
+  R.loading = true; const tag = ++traceTag, Q = Object.assign({}, app.Q);
+  const finish = res => { if (tag !== traceTag) return; traceCache.set(job.key, res); if (traceCache.size > 12) traceCache.delete(traceCache.keys().next().value); setTrace(job.key, res); };
+  if (pool.ok) {
+    try {
+      if (!traceWorker) { traceWorker = new Worker('lt_engine.js'); traceWorker.postMessage({ type: 'init', data: app.data }); }
+      traceWorker.onmessage = e => { if (e.data.type === 'trace' && e.data.tag === traceTag) finish(e.data.res); };
+      traceWorker.postMessage({ type: 'trace', tag, Q, job }); return;
+    } catch (e) { /* fall through */ }
+  }
+  setTimeout(() => finish(LT.runJob(Q, app.data, job, { trace: true })), 0);
+}
+function setTrace(key, res) { const R = app.viz.rp; R.trace = res.trace; R.key = key; R.loading = false; R.pos = Math.min(R.pos, res.trace.t[res.trace.t.length - 1]); if (app.viz.tab === 'replay') { const b = document.querySelector('#viz .vbody'); if (b) { b.innerHTML = vReplay(); drawPlayhead(); } } }
+const RP = { W: 680, L: 58, R: 12, panels: [['v', '車速', 'km/h'], ['T', 'トルク', 'N·m'], ['I', '相電流', 'A'], ['P', '損失', 'kW'], ['Tj', '接合温度', '°C']], ph: 70, gap: 22 };
+function vReplay() {
+  const R = app.viz.rp, tr = R.trace;
+  const ctl = `<div class="vctl"><label class="lbl" for="rp-sit">状況</label><select id="rp-sit" data-rp="sit">${LT.SITS.map(s => `<option value="${s.key}" ${s.key === R.sit ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+    ${devSeg('rpdev', R.dev)}<label class="lbl" for="rp-ci">季節</label><select id="rp-ci" data-rp="ci">${SEASONS().map(([l, t], i) => `<option value="${i}" ${i === R.ci ? 'selected' : ''}>${l}（冷却水 ${t}°C）</option>`).join('')}</select></div>
+    <div class="vctl"><button type="button" class="btn primary" id="rp-play">${R.playing ? '一時停止' : '再生'}</button>
+    <span class="lbl">速さ</span><span class="seg" data-seg="rpspd">${[1, 5, 20, 50].map(k => `<button type="button" data-v="${k}" aria-pressed="${R.speed === k}">×${k}</button>`).join('')}</span>
+    <input type="range" id="rp-pos" min="0" max="${tr ? tr.t[tr.t.length - 1] : 1}" step="0.01" value="${R.pos}" aria-label="再生位置" style="flex:1 1 160px;min-width:0"></div>`;
+  if (!tr) return ctl + `<p class="empty small muted">${R.loading ? '走行を計算中…' : '読み込み中…'}</p>`;
+  const { W, L, R: Rm, panels, ph, gap } = RP, n = tr.t.length, tEnd = tr.t[n - 1], H = panels.length * (ph + gap) + 36;
+  const x = t => L + (W - L - Rm) * t / tEnd, tjmax = R.dev === 'SiC' ? app.Q.sic_tjmax : app.Q.igbt_tjmax;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" id="rp-svg" role="img" aria-label="走行の時系列">`;
+  panels.forEach(([k, name, unit], pi) => {
+    const y0 = pi * (ph + gap) + 18; let series = [[tr[k], k === 'Tj' ? `var(--${R.dev === 'SiC' ? 'sic' : 'igbt'})` : 'var(--fg)']];
+    if (k === 'Tj') series = [[tr.Tc, 'var(--muted)'], [tr.pk, 'var(--warn)'], [tr.Tj, `var(--${R.dev === 'SiC' ? 'sic' : 'igbt'})`]];
+    const all = series.flatMap(sr => sr[0]).filter(isFinite); let lo = Math.min(...all), hi = Math.max(...all);
+    if (k === 'Tj') hi = Math.max(hi, tjmax + 5); if (hi - lo < 1e-6) hi = lo + 1;
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    const y = v => y0 + ph * (1 - (v - lo) / (hi - lo));
+    s += `<rect x="${L}" y="${y0}" width="${W - L - Rm}" height="${ph}" fill="var(--sunk)" rx="3"/>`;
+    ticks(lo, hi, 3).forEach(tv => { s += `<line x1="${L}" x2="${W - Rm}" y1="${y(tv)}" y2="${y(tv)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(tv) + 4}" text-anchor="end">${fmtN(tv)}</text>`; });
+    s += `<text x="${L}" y="${y0 - 5}" style="fill:var(--fg);font-weight:700">${name} [${unit}]</text>`;
+    if (k === 'Tj') s += `<line x1="${L}" x2="${W - Rm}" y1="${y(tjmax)}" y2="${y(tjmax)}" stroke="var(--bad)" stroke-dasharray="5 4"/><text x="${W - Rm - 4}" y="${y(tjmax) - 4}" text-anchor="end" style="fill:var(--bad)">上限 ${tjmax}°C</text>`;
+    for (const [arr, c] of series) {
+      let d = ''; for (let i = 0; i < n; i++) { if (!isFinite(arr[i])) continue; d += (d ? 'L' : 'M') + x(tr.t[i]).toFixed(1) + ' ' + y(arr[i]).toFixed(1); }
+      s += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${c === 'var(--warn)' ? 0.8 : 1.4}"/>`;
+    }
+  });
+  ticks(0, tEnd, 6).forEach(tv => { s += `<text x="${x(tv)}" y="${H - 6}" text-anchor="middle">${tv} s</text>`; });
+  s += `<line id="rp-ph" x1="${x(R.pos)}" x2="${x(R.pos)}" y1="0" y2="${H - 18}" stroke="var(--accent)" stroke-width="2"/></svg>`;
+  return ctl + `<div class="rp-read" id="rp-read"></div>` + s + `<p class="small muted">Tj のグラフ：色線＝周期平均、橙の細線＝電気角周期内のピーク、灰色＝ケース温度。</p>`;
+}
+function drawPlayhead() {
+  const R = app.viz.rp, tr = R.trace; if (!tr) return;
+  const n = tr.t.length, tEnd = tr.t[n - 1], line = $('rp-ph'), read = $('rp-read'), pos = $('rp-pos'); if (!line) return;
+  const xx = RP.L + (RP.W - RP.L - RP.R) * R.pos / tEnd; line.setAttribute('x1', xx); line.setAttribute('x2', xx); if (pos && document.activeElement !== pos) pos.value = R.pos;
+  let i = 0, lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tr.t[m] <= R.pos) lo = m; else hi = m; } i = lo;
+  const tjmax = R.dev === 'SiC' ? app.Q.sic_tjmax : app.Q.igbt_tjmax, hot = tr.pk[i] > tjmax - 10;
+  read.innerHTML = `<span><b>${tr.t[i].toFixed(1)}</b> s</span><span>車速 <b>${tr.v[i].toFixed(0)}</b> km/h</span><span>トルク <b>${tr.T[i].toFixed(0)}</b> N·m</span><span><b>${tr.rpm[i].toFixed(0)}</b> rpm</span><span>相電流 <b>${tr.I[i].toFixed(0)}</b> A</span><span>損失 <b>${tr.P[i].toFixed(2)}</b> kW</span><span class="${hot ? 'hotv' : ''}">Tj <b>${tr.Tj[i].toFixed(0)}</b>（ピーク <b>${tr.pk[i].toFixed(0)}</b>）°C</span>`;
+}
+let rpRaf = 0, rpLast = 0;
+function playLoop(ts) {
+  const R = app.viz.rp; if (!R.playing || !R.trace) { rpRaf = 0; return; }
+  const dt = rpLast ? (ts - rpLast) / 1000 : 0; rpLast = ts; const tEnd = R.trace.t[R.trace.t.length - 1];
+  R.pos = Math.min(R.pos + dt * R.speed, tEnd); drawPlayhead();
+  if (R.pos >= tEnd) { R.playing = false; const b = $('rp-play'); if (b) b.textContent = '再生'; rpRaf = 0; return; }
+  rpRaf = requestAnimationFrame(playLoop);
+}
+
+/* ④ operating-point map --------------------------------------------------------------------------- */
+function vOpmap() {
+  const O = app.viz.om, vdc = O.vdc || app.Q.ocv_nom, key = JSON.stringify([O.dev, vdc, LT.physKey(app.Q, 'city', O.dev, 1)]);
+  if (O.mapKey !== key) { O.map = LT.opMap(app.Q, app.data, O.dev, vdc, 100, 46, 41); O.mapKey = key; }
+  const m = O.map, W = 680, L = 56, Rr = 70, Tp = 8, B = 40, H = 400, nr = m.rpm.length, nt = m.T.length;
+  const rMax = m.rpm[nr - 1], tMax = m.T[nt - 1], X = r => L + (W - L - Rr) * r / rMax, Y = t => Tp + (H - B - Tp) * (1 - (t + tMax) / (2 * tMax));
+  const lv = [0.90, 0.94, 0.96, 0.97, 0.98, 0.985, 0.99, 0.993, 0.996], colOf = e => { let k = 0; while (k < lv.length && e >= lv[k]) k++; return ramp(PAL_EFF, k / lv.length); };
+  const cw = (W - L - Rr) / nr, chh = (H - B - Tp) / nt;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="動作点マップ">`;
+  m.eff.forEach((row, j) => row.forEach((e, i) => { if (e === null) return; s += `<rect x="${X(m.rpm[i]) - cw / 2}" y="${Y(m.T[j]) - chh / 2}" width="${cw + 0.6}" height="${chh + 0.6}" fill="${colOf(e)}"/>`; }));
+  ticks(0, rMax, 6).forEach(r => { s += `<text x="${X(r)}" y="${H - B + 15}" text-anchor="middle">${fmt(r)}</text>`; });
+  ticks(-tMax, tMax, 6).forEach(t => { s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)" opacity=".5"/><text x="${L - 5}" y="${Y(t) + 4}" text-anchor="end">${fmt(t)}</text>`; });
+  const envD = sgn => m.rpm.map((r, i) => (i ? 'L' : 'M') + X(r).toFixed(1) + ' ' + Y(sgn * m.env[i]).toFixed(1)).join('');
+  s += `<path d="${envD(1)}" fill="none" stroke="var(--fg)" stroke-width="1.6"/><path d="${envD(-1)}" fill="none" stroke="var(--fg)" stroke-width="1.6"/>`;
+  for (const st of LT.SITS) {
+    if (O.hide[st.key]) continue; const ops = app.agg.sit[st.key + '|' + O.dev].ops;
+    for (let k = 0; k < ops.length; k += 2) s += `<circle cx="${X(ops[k + 1]).toFixed(1)}" cy="${Y(ops[k]).toFixed(1)}" r="2" fill="${PCOL(st.key)}" opacity=".8"/>`;
+  }
+  s += `<text x="${L + (W - L - Rr) / 2}" y="${H - 8}" text-anchor="middle">モーター回転数 [rpm]</text><text transform="translate(14 ${(H - B) / 2}) rotate(-90)" text-anchor="middle">トルク [N·m]（負＝回生）</text>`;
+  const bx = W - Rr + 16, bh = H - B - Tp;
+  lv.concat([1]).forEach((v, k) => { s += `<rect x="${bx}" y="${Tp + bh * (1 - (k + 1) / (lv.length + 1))}" width="14" height="${bh / (lv.length + 1)}" fill="${ramp(PAL_EFF, k / lv.length)}"/>`; if (k < lv.length) s += `<text x="${bx + 18}" y="${Tp + bh * (1 - (k + 1) / (lv.length + 1)) + 4}">${(v * 100).toFixed(1)}</text>`; });
+  s += '</svg>';
+  return `<div class="vctl">${devSeg('omdev', O.dev)}<label class="lbl" for="om-vdc">電池電圧</label><input type="number" id="om-vdc" value="${vdc}" step="5" min="200" max="900" style="width:6em"> V<span class="small muted">Tj は 100°C で固定</span></div>
+    <div class="legend">${LT.SITS.map(st => `<label><input type="checkbox" data-omsit="${st.key}" ${O.hide[st.key] ? '' : 'checked'}> <i style="background:${PCOL(st.key)}"></i>${st.label}</label>`).join('')}</div>
+    <p class="small muted">背景の色はインバーター効率 [%]、黒線はトルクの上限です。点は各状況の動作点（冷却水が春・秋の計算から間引き）です。</p>${s}`;
+}
+
+/* ⑤ thermal staircase ------------------------------------------------------------------------------ */
+function vStack() {
+  const dev = app.viz.st.dev, tjmax = dev === 'SiC' ? app.Q.sic_tjmax : app.Q.igbt_tjmax;
+  const rows = LT.SITS.map(s => ({ s, st: app.agg.sit[s.key + '|' + dev].stack })).filter(o => o.st);
+  const W = 680, L = 110, Rr = 50, rh = 30, H = rows.length * rh + 46, top = Math.max(tjmax + 10, ...rows.map(o => o.st.cool + o.st.ch + o.st.jc + o.st.rip)) * 1.02;
+  const X = v => L + (W - L - Rr) * v / top;
+  const parts = [['cool', '冷却水', 'var(--muted)'], ['ch', 'ケース→冷却水', 'var(--sic)'], ['jc', 'チップ→ケース', 'var(--warn)'], ['rip', '周期内の上振れ', 'var(--bad)']];
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="熱の階段">`;
+  ticks(0, top, 6).forEach(v => { s += `<line x1="${X(v)}" x2="${X(v)}" y1="6" y2="${H - 30}" stroke="var(--line)"/><text x="${X(v)}" y="${H - 16}" text-anchor="middle">${v}</text>`; });
+  rows.forEach((o, i) => {
+    const y = 10 + i * rh; let acc = 0;
+    s += `<text x="${L - 8}" y="${y + 15}" text-anchor="end" style="fill:var(--fg)">${o.s.label}</text>`;
+    for (const [k, name, c] of parts) {
+      const v = Math.max(o.st[k], 0); s += `<rect x="${X(acc)}" y="${y}" width="${Math.max(X(acc + v) - X(acc), 0)}" height="${rh - 8}" fill="${c}" opacity="${k === 'cool' ? 0.45 : 0.9}"><title>${o.s.label}：${name} ${v.toFixed(1)} K</title></rect>`;
+      if (k !== 'cool' && X(acc + v) - X(acc) > 26) s += `<text x="${(X(acc) + X(acc + v)) / 2}" y="${y + 15}" text-anchor="middle" style="fill:#fff;font-size:10.5px">${v.toFixed(0)}</text>`;
+      acc += v;
+    }
+    s += `<text x="${X(acc) + 4}" y="${y + 15}" style="fill:${acc > tjmax ? 'var(--bad)' : 'var(--fg)'};font-weight:700">${acc.toFixed(0)}</text>`;
+  });
+  s += `<line x1="${X(tjmax)}" x2="${X(tjmax)}" y1="4" y2="${H - 30}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${X(tjmax) + 4}" y="${H - 34}" style="fill:var(--bad)">上限 ${tjmax}°C</text>`;
+  s += `<text x="${L + (W - L - Rr) / 2}" y="${H - 2}" text-anchor="middle">温度 [°C]（夏・各状況で Tj が最も高くなった瞬間）</text></svg>`;
+  const ids = dev === 'SiC' ? [['sic_rjc', 'Rth(j-c)'], ['sic_rch', 'Rth(c-w)'], ['sic_rds', 'Rds(on)'], ['cool_summer', '夏の冷却水温度'], ['fsw', 'fsw']] : [['igbt_rjc', 'Rth(j-c)'], ['igbt_rch', 'Rth(c-w)'], ['igbt_vce0', 'Vce0'], ['cool_summer', '夏の冷却水温度'], ['fsw', 'fsw']];
+  return `<div class="vctl">${devSeg('stdev', dev)}<span class="lbl">関係するパラメータ</span>${ids.map(([id, l]) => `<button type="button" class="chip" data-jumpto="${id}">${l} ${fmtVal(LT.BY_ID[id], app.Q[id])}${LT.BY_ID[id].unit && LT.BY_ID[id].unit !== '×' ? ' ' + LT.BY_ID[id].unit : (LT.BY_ID[id].unit === '×' ? '×' : '')}</button>`).join('')}</div>
+    <div class="legend">${parts.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>
+    <p class="small muted">チップの温度が、冷却水温度の上にどう積み上がっているかを示します。ボタンでパラメータへ移動して動かすと、棒が伸び縮みします。</p>${s}`;
+}
+
+/* ⑥ cumulative damage ------------------------------------------------------------------------------- */
+function vCum() {
+  const dev = app.viz.cu.dev, T = app.agg.tot[dev], B = app.base.tot[dev], yrs = app.Q.years, byrs = app.Q0.years;
+  const ym = Math.max(yrs, byrs), annual = LT.SITS.map(s => { const a = app.agg.sit[s.key + '|' + dev]; return { s, v: a.count * a.D / yrs }; }).filter(o => o.v > 0);
+  const W = 680, L = 76, Rr = 16, Tp = 12, Bm = 40, H = 340, top = Math.max(T.D / yrs * ym, B.D) * 1.1;
+  const X = y => L + (W - L - Rr) * y / ym, Y = v => Tp + (H - Bm - Tp) * (1 - v / top);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="寿命消費の累積">`;
+  ticks(0, top, 5).forEach(v => { s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v === 0 ? '0' : sci(v)}</text>`; });
+  ticks(0, ym, Math.min(ym, 10)).forEach(y => { s += `<text x="${X(y)}" y="${H - Bm + 16}" text-anchor="middle">${y}</text>`; });
+  let acc = 0;
+  for (const o of annual) {
+    const a0 = acc, a1 = acc + o.v; acc = a1;
+    s += `<path d="M${X(0)} ${Y(0)} L${X(yrs)} ${Y(a0 * yrs)} L${X(yrs)} ${Y(a1 * yrs)} L${X(0)} ${Y(0)}Z" fill="${PCOL(o.s.key)}" opacity=".9"><title>${o.s.label}：年 ${sci(o.v)}</title></path>`;
+  }
+  s += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(byrs)}" y2="${Y(B.D)}" stroke="var(--fg)" stroke-width="2" stroke-dasharray="6 5"/>`;
+  s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(B.D)}" y2="${Y(B.D)}" stroke="var(--fg)" stroke-width="1" opacity=".5"/><text x="${L + 4}" y="${Y(B.D) - 5}" style="fill:var(--fg)">基準の生涯値（${byrs} 年）</text>`;
+  const reach = B.D / (T.D / yrs);
+  if (reach < ym) s += `<line x1="${X(reach)}" x2="${X(reach)}" y1="${Y(B.D)}" y2="${H - Bm}" stroke="var(--bad)" stroke-width="1.5"/><circle cx="${X(reach)}" cy="${Y(B.D)}" r="5" fill="var(--bad)"/><text x="${X(reach) + 6}" y="${Y(B.D) + 16}" style="fill:var(--bad);font-weight:700">${reach.toFixed(1)} 年で到達</text>`;
+  s += `<text x="${L + (W - L - Rr) / 2}" y="${H - 8}" text-anchor="middle">使用年数 [年]</text></svg>`;
+  const msg = reach < yrs ? `今の設定では、基準の ${byrs} 年分の寿命消費に <b>${reach.toFixed(1)} 年</b>で達します。` : `今の設定では、${yrs} 年で基準の生涯値の <b>${(T.D / B.D * 100).toFixed(0)}%</b> です。`;
+  return `<div class="vctl">${devSeg('cudev', dev)}</div><p class="small">${msg}</p>
+    <div class="legend">${annual.map(o => `<span><i style="background:${PCOL(o.s.key)}"></i>${o.s.label}</span>`).join('')}<span>破線：基準の設定</span></div>${s}`;
+}
+
+
+/* ⑦ DC-link capacitor ------------------------------------------------------------------------------ */
+function capCard() {
+  const T = app.agg.tot.SiC, B = app.base.tot.SiC, Q = app.Q, overI = T.capIrms > Q.cap_irated, overT = T.capThs > Q.cap_thsmax;
+  const life = T.capLife;
+  return `<article class="card CAP"><div class="row" style="justify-content:space-between"><h2>DC リンクコンデンサ</h2>
+    <span class="flag ${overI || overT ? 'bad' : 'ok'}">${overI ? 'リップル電流が定格超え' : overT ? 'ホットスポットが上限超え' : '定格・温度とも範囲内'}</span></div>
+    <div class="kpis k4">
+      <div class="kpi"><div class="k">リップル電流（連続走行の最大：${SITLBL[T.capIrmsSit] || '—'}）</div><div class="v">${fmt(T.capIrms, 0)} A</div><div class="d">定格 ${Q.cap_irated} A　${delta(T.capIrms, B.capIrms)}</div></div>
+      <div class="kpi"><div class="k">ホットスポット最高（夏：${SITLBL[T.capThsSit] || '—'}）</div><div class="v">${fmt(T.capThs, 0)}°C</div><div class="d">上限 ${Q.cap_thsmax}°C　${delta(T.capThs, B.capThs, 'K')}</div></div>
+      <div class="kpi"><div class="k">寿命消費（定格寿命に対する割合）</div><div class="v">${life < 0.001 ? (life * 100).toFixed(3) : (life * 100).toFixed(2)}%</div><div class="d">${delta(life, B.capLife)}</div></div>
+      <div class="kpi"><div class="k">電圧リップル（最大、ピーク間）</div><div class="v">${fmt(T.capDv, 1)} V</div><div class="d">公称電圧の ${(T.capDv / Q.ocv_nom * 100).toFixed(1)}%　${delta(T.capDv, B.capDv)}</div></div>
+    </div><p class="small muted">リップル電流・温度は、各状況を連続で走り続けた場合です。走行中だけを数えた寿命で、駐車中・充電中は含みません。値は SiC の計算から出しています（IGBT でもほぼ同じです）。</p></article>`;
+}
+function vCap() {
+  const Q = app.Q, rows = LT.SITS.map(s => ({ s, a: app.agg.sit[s.key + '|SiC'] }));
+  const W = 680, L = 110, Rr = 60, rh = 26;
+  const bars = (title, val, lim, limLabel, unit, base) => {
+    const H = rows.length * rh + 40, top = Math.max(lim * 1.1, ...rows.map(o => val(o))) * 1.05, lo = base || 0, X = v => L + (W - L - Rr) * (v - lo) / (top - lo);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${title}">`;
+    ticks(lo, top, 6).forEach(v => { s += `<line x1="${X(v)}" x2="${X(v)}" y1="4" y2="${H - 28}" stroke="var(--line)"/><text x="${X(v)}" y="${H - 14}" text-anchor="middle">${fmtN(v)}</text>`; });
+    rows.forEach((o, i) => {
+      const y = 6 + i * rh, v = val(o), over = v > lim, ev = o.s.kind === 'event';
+      s += `<text x="${L - 8}" y="${y + 14}" text-anchor="end" style="fill:var(--fg)">${o.s.label}</text>`;
+      s += `<rect x="${X(lo)}" y="${y + 2}" width="${Math.max(X(v) - X(lo), 0)}" height="${rh - 10}" rx="2" fill="${over ? 'var(--bad)' : PCOL(o.s.key)}" opacity="${ev ? 0.55 : 0.95}"><title>${o.s.label}：${v.toFixed(1)} ${unit}</title></rect>`;
+      s += `<text x="${X(v) + 4}" y="${y + 14}" style="fill:${over ? 'var(--bad)' : 'var(--fg)'};font-weight:700">${v.toFixed(unit === 'V' ? 1 : 0)}</text>`;
+    });
+    s += `<line x1="${X(lim)}" x2="${X(lim)}" y1="2" y2="${H - 28}" stroke="var(--bad)" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${X(lim) + 4}" y="${H - 30}" style="fill:var(--bad)">${limLabel}</text>`;
+    s += `<text x="${L + (W - L - Rr) / 2}" y="${H - 1}" text-anchor="middle">${title} [${unit}]</text></svg>`;
+    return s;
+  };
+  const ids = [['cap_C', '静電容量'], ['cap_rs', 'ESR'], ['cap_rth', '熱抵抗'], ['cap_damb', '基準温度の差'], ['fsw', 'fsw'], ['cap_share', '受ける割合']];
+  return `<div class="vctl"><span class="lbl">関係するパラメータ</span>${ids.map(([id, l]) => `<button type="button" class="chip" data-jumpto="${id}">${l} ${fmtVal(LT.BY_ID[id], Q[id])} ${LT.BY_ID[id].unit}</button>`).join('')}</div>
+    <p class="small muted">各状況を連続で走り続けたときの値です（夏、冷却水 ${Q.cool_summer}°C）。淡い色の棒は短いイベントで、実際には 1 回数十秒しか続きません。リップル電流は、三相のスイッチング状態から電気角 1 周期で計算しています（Kolar の式と一致することを確認済み）。</p>
+    <h3 class="small" style="margin:4px 0 0">リップル電流（実効値）</h3>${bars('リップル電流', o => o.a.cap.Irms, Q.cap_irated, `定格 ${Q.cap_irated} A`, 'A')}
+    <h3 class="small" style="margin:4px 0 0">ホットスポット温度</h3>${bars('ホットスポット最高温度', o => o.a.cap.Ths, Q.cap_thsmax, `上限 ${Q.cap_thsmax}°C`, '°C', Math.floor((Q.cool_summer + Q.cap_damb - 10) / 10) * 10)}
+    <h3 class="small" style="margin:4px 0 0">電圧リップル（ピーク間）</h3>${bars('電圧リップル', o => o.a.cap.dV, Q.ocv_nom * 0.1, '公称の 10%', 'V')}
+    <p class="small muted">電圧リップルの「公称の 10%」は目安の線で、規格値ではありません。</p>`;
+}
+/* events ---------------------------------------------------------------------------------------------- */
+const VZ = $('viz');
+VZ.addEventListener('click', e => {
+  const V = app.viz, t = e.target;
+  const tab = t.closest('[data-tab]'); if (tab) { V.tab = tab.dataset.tab; saveViz(); if (V.tab !== 'replay') { V.rp.playing = false; } renderViz(); return; }
+  const j = t.closest('[data-jump]'); if (j) { jumpTo(j.dataset.jump); return; }
+  const jt = t.closest('[data-jumpto]'); if (jt) { jumpTo(jt.dataset.jumpto); return; }
+  const b = t.closest('.seg button'); if (b) {
+    const seg = b.parentElement.dataset.seg, v = b.dataset.v;
+    if (seg === 'metric') { app.metric = v; save(); renderGroups(); }
+    else if (seg === 'sdev') { app.sdev = v; save(); renderGroups(); }
+    else if (seg === 'torN') V.torN = v === 'all' ? 'all' : +v;
+    else if (seg === 'swm') V.sw.metric = v; else if (seg === 'swdev') V.sw.dev = v; else if (seg === 'swr') V.sw.range = v; else if (seg === 'swn') V.sw.n = +v;
+    else if (seg === 'rpdev') { V.rp.dev = v; V.rp.trace = null; loadTrace(); }
+    else if (seg === 'rpspd') { V.rp.speed = +v; }
+    else if (seg === 'omdev') V.om.dev = v; else if (seg === 'stdev') V.st.dev = v; else if (seg === 'cudev') V.cu.dev = v;
+    renderViz(); if (seg === 'rpspd' && V.rp.playing && !rpRaf) { rpLast = 0; rpRaf = requestAnimationFrame(playLoop); } return;
+  }
+  if (t.id === 'sw-run') { runSweep(); return; }
+  if (t.id === 'rp-play') {
+    const R = V.rp; if (!R.trace) return; R.playing = !R.playing; t.textContent = R.playing ? '一時停止' : '再生';
+    if (R.playing) { if (R.pos >= R.trace.t[R.trace.t.length - 1]) R.pos = 0; rpLast = 0; rpRaf = requestAnimationFrame(playLoop); }
+  }
+});
+VZ.addEventListener('keydown', e => { const j = e.target.closest && e.target.closest('[data-jump]'); if (j && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); jumpTo(j.dataset.jump); } });
+VZ.addEventListener('change', e => {
+  const V = app.viz, t = e.target;
+  if (t.dataset.sw) { V.sw[t.dataset.sw] = t.value; renderViz(); return; }
+  if (t.dataset.rp) { V.rp[t.dataset.rp] = t.dataset.rp === 'ci' ? +t.value : t.value; V.rp.trace = null; V.rp.pos = 0; V.rp.playing = false; renderViz(); return; }
+  if (t.dataset.omsit) { V.om.hide[t.dataset.omsit] = !t.checked; renderViz(); return; }
+  if (t.id === 'om-vdc') { const v = +t.value; if (v >= 100 && v <= 1200) { V.om.vdc = v; renderViz(); } }
+});
+VZ.addEventListener('input', e => { if (e.target.id === 'rp-pos') { app.viz.rp.pos = +e.target.value; drawPlayhead(); } });
+
+/* ------------------------------------------------------------------ boot */
+(async function boot() {
+  renderPresets(); renderGroups();
+  try { if (matchMedia('(min-width: 601px)').matches) $('tools').open = true; } catch (e) { $('tools').open = true; }
+  { const h = location.hash.slice(1); let m = h; if (m !== 'input' && m !== 'result') { try { m = localStorage.getItem(LS_KEY + '.mode') || 'input'; } catch (e) { m = 'input'; } } setMode(m); }
+  setStatus(true, 'データを読み込み中…');
+  try { app.data = await (await fetch('lt_data.json')).json(); }
+  catch (e) { setStatus(false, 'データを読み込めませんでした。lt_data.json を同じ場所に置いてください。'); return; }
+  renderGroups();
+  startWorkers(app.data);
+  const total = LT.jobsFor(app.Q0, app.cache).length;
+  await compute(app.Q0, f => setStatus(true, `基準を計算中… ${Math.round(f * total)} / ${total}`));
+  app.base = LT.aggregate(app.Q0, app.cache);
+  await run();
+})();
+</script>

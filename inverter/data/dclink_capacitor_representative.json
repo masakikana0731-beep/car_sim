@@ -1,0 +1,18 @@
+{
+  "_note": "Representative film DC-link capacitor for a ~400 V, ~200 kW traction inverter. Typical-looking values, NOT from a specific datasheet. Life model: L = L0 * 2^((T0 - T_hs)/dT_half) * (V_rated/V)^n_v.",
+  "name": "Film DC-link capacitor (representative)",
+  "C": 500e-6,
+  "R_s": 0.5e-3,
+  "tan_delta": 2e-4,
+  "Rth": 1.5,
+  "tau": 900.0,
+  "dT_ambient": 10.0,
+  "T_hs_max": 105.0,
+  "I_rated": 150.0,
+  "L0_h": 100000.0,
+  "T0": 70.0,
+  "dT_half": 10.0,
+  "V_rated": 450.0,
+  "n_v": 7.0,
+  "current_share": 1.0
+}

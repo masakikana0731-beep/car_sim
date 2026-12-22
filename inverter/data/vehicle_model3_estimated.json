@@ -1,0 +1,46 @@
+{
+  "_note": "Tesla Model 3 RWD class EV. Mass, wheel radius and reduction ratio match the browser simulator's (estimated) model. Battery and drivetrain values are ESTIMATES, not manufacturer data.",
+  "mass": 1760.0,
+  "wheel_radius": 0.334,
+  "gear_ratio": 9.04,
+  "gear_efficiency": 0.97,
+  "battery": {
+    "ocv_nominal": 360.0,
+    "ocv_soc": [
+      [
+        0.0,
+        0.88
+      ],
+      [
+        0.1,
+        0.94
+      ],
+      [
+        0.5,
+        1.0
+      ],
+      [
+        0.9,
+        1.05
+      ],
+      [
+        1.0,
+        1.08
+      ]
+    ],
+    "R_internal": 0.05,
+    "capacity_kWh": 57.5,
+    "soc_start": 0.8
+  },
+  "road_load": {
+    "_note": "Estimates. half_rho_CdA matches the browser model (DRAG 0.30, about Cd 0.23 x 2.2 m2). Rolling resistance of road tyres assumed 0.009 (the browser's 0.014 is a track value).",
+    "crr": 0.009,
+    "half_rho_CdA": 0.3,
+    "rot_mass_factor": 0.05
+  },
+  "regen": {
+    "_note": "Regen limits of the browser model (0.17 g, 75 kW, fading out below about 5 m/s). Friction brakes take the rest.",
+    "force_max": 2935.2,
+    "power_max": 75000.0
+  }
+}
