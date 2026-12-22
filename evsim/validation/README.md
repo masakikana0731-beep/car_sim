@@ -104,7 +104,7 @@ evsim（`js/physics.js`、15自由度、ブラウザ用）と、vdyn（`cars/res
 ## 再現のしかた（CAR_SIM\evsim で）
 
 ```
-python validation/run_vdyn.py ../cars_ccr-2f401f9d-dtbkqn/cars/research   # vdyn を走らせる（約1分。numpy・scipy が必要）
+python validation/run_vdyn.py ../research   # vdyn を走らせる（約1分。numpy・scipy が必要）
 node validation/run_evsim.mjs                                            # evsim を同じ入力で走らせる（1秒以下）
 node validation/sensitivity.mjs                                          # 原因の切り分け
 node validation/roll.mjs                                                 # ロールの揺れの切り分け

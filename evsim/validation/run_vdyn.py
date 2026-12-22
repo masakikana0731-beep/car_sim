@@ -1,6 +1,6 @@
 """vdyn（research/vdyn、14自由度＋MF5.2）で照合用の4試験を走らせ、時系列を JSON に保存する。
 使い方: python validation/run_vdyn.py <research フォルダ> [出力 JSON]
-  例: python validation/run_vdyn.py ../cars_ccr-2f401f9d-dtbkqn/cars/research validation/out/vdyn.json
+  例: python validation/run_vdyn.py ../research validation/out/vdyn.json
 試験は vdyn の標準手順（manoeuvres.py）そのまま：定常円旋回（ISO 4138 定速法 80km/h、ハンドル 4°/s）、
 ステップ操舵（80km/h・ハンドル40°）、ダブルレーンチェンジ（ISO 3888-2 風、60km/h）、直進制動（100km/h・ペダル1.0）。"""
 import json, math, os, sys, time
