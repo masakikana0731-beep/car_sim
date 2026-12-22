@@ -24,9 +24,11 @@ export function mfCoef(tir) {
 }
 // evsim の1輪のタイヤ：代表 .tir の形のまま、静的荷重 fn で μ＝fr、コーナリングスティフネス＝Ca になるように合わせる
 //  fr：グリップ（横の最大摩擦係数）、Ca：1輪のコーナリングスティフネス [N/rad]（静的荷重で）、fn：静的荷重 [N]
-export function mfForWheel(fr, Ca, fn, base = TIR_REP) {
+//  lsens：荷重感度（荷重が静的の2倍のとき μ が何割下がるか、2026-12-11）。なければ代表 .tir のまま（PDY2＝−0.10 なので fr＝1 で 10%）
+export function mfForWheel(fr, Ca, fn, base = TIR_REP, lsens) {
   const t = { ...base, FNOMIN: Math.max(fn, 200) };
   t.PDX1 = fr * base.PDX1 / base.PDY1; t.PDY1 = fr;
+  if (lsens != null) { t.PDY2 = -lsens * t.PDY1; t.PDX2 = -lsens * t.PDX1; }
   t.PKY1 = Ca / (t.FNOMIN * sin(2 * atan(1 / base.PKY2)));
   return mfCoef(t);
 }

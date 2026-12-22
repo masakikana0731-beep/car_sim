@@ -5,6 +5,9 @@ export const G = 9.81, DEG = Math.PI / 180;
 export const qHalf = v => v.airT == null && v.airP == null ? .6 : (v.airP ?? 1013.25) * 100 / (287.05 * ((v.airT ?? 20) + 273.15)) / 2;
 // 空力の対気速度：v.wind＝向かい風 m/s（＋向かい風、−追い風。コースの向きによらず一定とみなす簡易版）
 export const airU = (v, u) => Math.max(0, u + (v.wind || 0));
+// 走行抵抗 N（2026-12-14 案1）：物理（physics.js の Faero＋Froll）と同じ式。速度の計画と運転ロボットの先読みもこれを使う。
+//  qh を渡さなければ v の気温・気圧から（天気で変わる値は P.qh を渡す）。空力マップ（aCdCl）は物理側だけ
+export const roadLoad = (v, u, m, qh) => { const ua = airU(v, u); return (qh ?? qHalf(v)) * v.CdA * ua * ua + ((v.crr ?? .010) + (v.crrV || 0) * u) * m * G * Math.min(1, u / .5); };
 const m2 = v => v / 1000;
 
 export function massProps(S, Vkmh = 60) {

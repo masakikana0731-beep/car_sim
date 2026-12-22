@@ -49,6 +49,10 @@ function axleMission(L, key, k) {
 export async function inverterEval(log, S, pause, cond = INV_COND, opt = {}) {
   const v = S.veh; if (S.ice || v.pt === 'ice' || !log) return null;
   lifeSel = v.lifeSiC || null;
+  // 素子の大きさ（2026-12-11）：v.devSize＝'rule' で実車の決め方（devSizeRule：全負荷の全点で Tj≦175℃、冷却水 65℃）。既定（'fixed'）は従来の代表素子のまま。
+  //  数値 N を書けばその倍率。opt.devN があればそちらが優先
+  if (opt.devN == null && v.devSize === 'rule') { const R = devSizeRuleCached(S); opt = { ...opt, devN: (dev, ai) => R?.[ai]?.[dev]?.N ?? 1 }; }
+  else if (opt.devN == null && typeof v.devSize === 'number') opt = { ...opt, devN: v.devSize };
   const L = log.filter(r => r.meas); if (L.length < 20) return null;
   const cl = { ...COOL_STD, ...(v.cool || {}) }, drv = driveAxles(S);
   // 実際に駆動・回生した軸だけ。C2（2026-12-10）：モーターは軸ごとに公表値から逆算（v.mc を選んだときはそれ）
@@ -63,7 +67,7 @@ export async function inverterEval(log, S, pause, cond = INV_COND, opt = {}) {
   for (const dev of LT.DEVS) {
     const d = { loss_Wh: 0, mot_Wh: 0, tjPeak: -Infinity, tjMax: -Infinity, D: 0, en: 0, ed: 0, infeas: 0, Ipk: 0, twMax: -Infinity, twEnd: 0, per: [] };
     for (let i = 0; i < ax.length; i++) {
-      const [nm, key] = ax[i], k = ks[i], Q = MQ[i].Q;
+      const [nm, key] = ax[i], k = ks[i], Q = devScale(MQ[i].Q, typeof opt.devN === 'function' ? opt.devN(dev, ax[i][4]) : opt.devN);
       if (pause) await pause();
       const mis = axleMission(L, key, k), r = LT.runOne(Q, INV_DATA, mis, dev, cond.Tw0, { cool, full: true });
       const Qd = lifeQ(Q, dev), D = LT.damageFromCycles(r.cyc, Qd), cap = LT.capEval(r, Q, r.coolMax ?? cond.Tw0);   // C4：SiC は SiC 向けの寿命式、DC リンクコンデンサの寿命も
@@ -84,6 +88,8 @@ export async function inverterEval(log, S, pause, cond = INV_COND, opt = {}) {
 // 寿命式（C4、2026-12-10）：SiC は既定で SiC MOSFET モジュールの式（lt_engine の 'epe20'）。S.veh.lifeSiC='bayerer' か INV_LIFE.sic='bayerer' で従来の Bayerer 式
 export const INV_LIFE = { sic: 'epe20' };
 let lifeSel = null;
+// 影響度の計算用（2026-12-11）：素子の大きさ N 倍（並列の数・チップ面積）。オン抵抗と熱抵抗を 1/N にする。スイッチング損失は電流あたりほぼ同じとみなして変えない
+function devScale(Q, N) { if (!N || N === 1) return Q; return { ...Q, sic_rds: Q.sic_rds / N, sic_rjc: Q.sic_rjc / N, sic_rch: Q.sic_rch / N, igbt_rce: Q.igbt_rce / N, igbt_rd: Q.igbt_rd / N, igbt_rjc: Q.igbt_rjc / N, igbt_rjcd: Q.igbt_rjcd / N, igbt_rch: Q.igbt_rch / N }; }
 function lifeQ(Q, dev) { const m = lifeSel ?? INV_LIFE.sic; return dev === 'SiC' && m === 'epe20' ? { ...Q, life: 'epe20' } : Q; }
 // 区間ごとの寿命消費（軸ごとに数えて大きいほう）。segs＝[{n, ta, tb}]（記録の時刻）。opt.full で計算した結果が必要
 export function damageBySeg(dv, segs, Q) {
@@ -111,4 +117,57 @@ export function motorEnvelope(mc, rpmMax, n = 48) {
   const rpm = [], mot = [], gen = [];
   for (let i = 0; i < n; i++) { const r = rpmMax * i / (n - 1); rpm.push(r); mot.push(find(r, 1)); gen.push(-find(r, -1)); }
   const e = { rpm, mot, gen, V }; ENV.set(key, e); return e;
+}
+
+// 素子の大きさを実車の決め方で決める（2026-12-11、影響度の計算用）
+// 出典のあるところ：全負荷（力行・回生の最大トルク×回転数の外形）の全点で、冷却水（ヒートシンク）65℃のときの定常の接合温度が
+//   最大接合温度 175℃ を超えない最小の大きさにする（arXiv 2507.03573 のチップ面積の決め方、Infineon HybridPACK Drive の定格条件 Tf=65℃・Tvj,max=175℃）。
+// 仮定（推定）：余裕 margin＝0 K（論文も明示の余裕なし）。大きさ N 倍でオン抵抗・熱抵抗が 1/N（devScale と同じ。論文は熱抵抗が面積の −0.4 乗）。
+//   電流の波打ち（低速で大きい）は入れず平均の損失で見る。外形は車の仕様（軸のトルク・出力・回生の出力の上限）とモーターの外形の小さいほう。
+const SZC = new Map();
+export function devSizeRuleCached(S) { const v = S.veh, key = JSON.stringify([v.pF, v.tqF, v.pR, v.tqR, v.rgP, v.bF, v.vmax, v.vnom, v.drv, v.mcFit, v.mc || 0]); if (!SZC.has(key)) SZC.set(key, devSizeRule(S)); return SZC.get(key); }
+export const SIZE_RULE = { Tcool: 65, margin: 0, npt: 40 };
+export function devSizeRule(S, rule = SIZE_RULE) {
+  const v = S.veh; if (S.ice || v.pt === 'ice') return null;
+  const drv = driveAxles(S), bF = v.bF ?? .65, shr = i => drv[i] ? (i ? 1 - bF : bF) / ((drv[0] ? bF : 0) + (drv[1] ? 1 - bF : 0) || 1) : 0;
+  const G = Q0.gear, eta = Q0.geff, rw = Q0.rw, fsw = Q0.fsw * 1e3, out = {};
+  for (const ai of [0, 1]) {
+    const p = ai ? v.pR : v.pF, tq = ai ? v.tqR : v.tqF, rg = shr(ai) * (v.rgP || 0);
+    if (!(p > 0 || drv[ai])) continue;
+    const { Q, ref } = motorQ(axleMc(v, ai, drv)), V = mcV({ ...MC_REF, ...axleMc(v, ai, drv) });
+    const k = Math.max((p || 0) / ref.P, (tq || 0) / (ref.T * G * eta), rg / ref.P, .05);
+    const cap = (T, wm) => { if (LT.motorOp(Q, T, wm, V).feasible) return T; let lo = 0, hi = Math.abs(T); for (let i = 0; i < 22; i++) { const x = (lo + hi) / 2; LT.motorOp(Q, Math.sign(T) * x, wm, V).feasible ? lo = x : hi = x; } return Math.sign(T) * lo; };
+    const pts = [];
+    for (let j = 1; j <= rule.npt; j++) {
+      const ww = v.vmax * 1.03 / 3.6 * j / rule.npt / rw, wm = ww * G;
+      const Tw = Math.min(tq > 0 ? tq : Infinity, (p || 0) * 1000 / ww) / k;
+      if (Tw > 0) pts.push([cap(Tw / (G * eta), wm), wm]);
+      if (rg > 0) pts.push([cap(-rg * 1000 / ww * eta / G / k, wm), wm]);
+    }
+    const ops = pts.map(([T, wm]) => ({ T, wm, op: LT.motorOp(Q, T, wm, V) }));
+    const pw = new Float64Array(72), pd = new Float64Array(72);
+    const tjAt = (dev, N) => {
+      const Qn = devScale(Q, N), dv = LT.deviceOf(dev, Qn, INV_DATA), sum = z => z.r.reduce((a, b) => a + b, 0);
+      const rjc = sum(dv.zjc), rch = sum(dv.zch), rjd = dv.zjcd ? sum(dv.zjcd) : 0;
+      let mx = -Infinity, at = null;
+      for (const o of ops) {
+        let TjS = rule.Tcool + 20, TjD = TjS, ps = 0, pdd = 0;
+        for (let it = 0; it < 6; it++) {
+          [ps, pdd] = LT.lossAt(dv, fsw, o.op.I, Math.min(o.op.M, Q.mmax), o.op.phi, V, Math.min(TjS, 250), Math.min(TjD, 250), pw, pd);
+          const Tc = rule.Tcool + rch * (ps + pdd); TjS = Tc + rjc * ps; TjD = dv.zjcd ? Tc + rjd * pdd : -Infinity;
+        }
+        const tj = Math.max(TjS, TjD); if (tj > mx) { mx = tj; at = { T: o.T, rpm: o.wm * 30 / Math.PI, I: o.op.I, gen: o.T < 0 }; }
+      }
+      return { tj: mx, at };
+    };
+    const r = { k, pts: ops.length, Imax: Math.max(...ops.map(o => o.op.I)) };
+    for (const dev of LT.DEVS) {
+      const lim = (dev === 'SiC' ? Q.sic_tjmax : Q.igbt_tjmax) - rule.margin;
+      let lo = Math.log(.02), hi = Math.log(50);
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; tjAt(dev, Math.exp(m)).tj > lim ? lo = m : hi = m; }
+      const N = Math.exp(hi); r[dev] = { N, tj1: tjAt(dev, 1).tj, at: tjAt(dev, N).at };
+    }
+    out[ai] = r;
+  }
+  return out;
 }

@@ -53,7 +53,8 @@ const SH = {
     belt: [[0, 395], [.05, 590], [.12, 760], [.21, 815], [.32, 775], [.5, 790], [.68, 860], [.78, 895], [.9, 880], [1, 790]] },
 };
 SH.m3awd = { ...SH.m3, wheel: 'multi' };
-const shapeOf = cls => SH[cls] || SH.std;
+const LIKE = { nvan: 'kei', nvane: 'kei', vitz: 'std' };   // 合流の試し：専用の形がまだない車は近い形で代用（要作成）
+const shapeOf = cls => SH[cls] || SH[LIKE[cls]] || SH.std;
 
 // ---------- 断面 ----------
 function makeShape(v, sh, q) {
@@ -266,7 +267,7 @@ const cache = new Map();
 export function buildBody(cls, v, paint, hi = true) {
   const key = [cls, paint, hi, v.L, v.fo, v.OL, v.Wd, v.Ht, v.gc, v.tr, v.tw, v.T, v.pt].join();
   let C = cache.get(key);
-  if (!C) { C = cls === 'fe3' ? formula(v, paint, hi) : road(cls, v, paint, hi); cache.set(key, C); if (cache.size > 4) { const k = cache.keys().next().value, o = cache.get(k); cache.delete(k); for (const p of o.parts) { p.g.dispose(); for (const t of Object.values(p.t || {})) t?.dispose?.(); } } }
+  if (!C) { C = (cls === 'fe3' || cls === 'f2004') ? formula(v, paint, hi) : road(cls, v, paint, hi); cache.set(key, C); if (cache.size > 4) { const k = cache.keys().next().value, o = cache.get(k); cache.delete(k); for (const p of o.parts) { p.g.dispose(); for (const t of Object.values(p.t || {})) t?.dispose?.(); } } }
   const group = new THREE.Group(), mats = [], solidOnly = [];
   for (const p of C.parts) {
     const o = { side: THREE.DoubleSide, transparent: true, ...p.m }, mat = hi && p.coat ? new THREE.MeshPhysicalMaterial({ ...o, clearcoat: 1, clearcoatRoughness: .04 }) : new THREE.MeshStandardMaterial(o);
@@ -336,9 +337,9 @@ const WS = { disc: [8, .16, .12], five: [5, .17, .2], ten: [10, .085, .11], mult
 const wc = new Map();
 /** 1輪分。spin＝回る部分、fix＝回らない部分（ブレーキ）。out＝+1/-1（three の z で外側の向き） */
 export function buildWheel(cls, v, out, hi = true) {
-  const st = cls === 'fe3' ? 'race' : shapeOf(cls).wheel, R = m(v.tr), W = m(v.tw), key = [st, R, W, hi].join(); let C = wc.get(key);
+  const st = (cls === 'fe3' || cls === 'f2004') ? 'race' : shapeOf(cls).wheel, R = m(v.tr), W = m(v.tw), key = [st, R, W, hi].join(); let C = wc.get(key);
   if (!C) {
-    const rr = cls === 'fe3' || st === 'race' ? .66 : clamp(.6 + (v.tr - 279) / 84 * .09, .58, .7), sg = hi ? 72 : 44, L = (P, s = sg) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r * R, y * W)), s); g.rotateX(Math.PI / 2); return g; }, sh = Math.min(.05, .16 * W / R);
+    const rr = (cls === 'fe3' || cls === 'f2004') || st === 'race' ? .66 : clamp(.6 + (v.tr - 279) / 84 * .09, .58, .7), sg = hi ? 72 : 44, L = (P, s = sg) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r * R, y * W)), s); g.rotateX(Math.PI / 2); return g; }, sh = Math.min(.05, .16 * W / R);
     // タイヤ：側面のふくらみと肩の丸み、溝（黒い帯をわずかに低く）
     const tp = [[rr, -.44], [rr + .02, -.485], [lerp(rr, 1, .45), -.515], [1 - sh * 1.6, -.485], [1 - sh * .5, -.45], [1 - sh * .08, -.395], [1, -.34]]; if (st !== 'race') for (const y of [-.2, 0, .2]) tp.push([1, y - .03], [.982, y - .024], [.982, y + .024], [1, y + .03]);
     tp.push(...tp.slice(0, 7).reverse().map(([r, y]) => [r, -y]));

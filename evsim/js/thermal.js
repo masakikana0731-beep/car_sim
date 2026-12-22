@@ -25,7 +25,7 @@ export function thermalStep(P, dt) {
   for (let j = 0; j < 2; j++) {
     const k = H.ks[j]; if (!k) continue;
     const wA = j ? (P.w[2] + P.w[3]) / 2 : (P.w[0] + P.w[1]) / 2;
-    emapLoss(P.emap.ax[j].map, P.TdAx[j] / P.R, Math.abs(wA) * P.R, _l);
+    emapLoss(P.emap.ax[j].map, P.TdAx[j] / P.R / (P.grK ?? 1), Math.abs(wA) * P.R * (P.grK ?? 1), _l);
     const qj = (H.Tj[j] - H.Tc) / (TH.Rj / k), qw = (H.Tw[j] - H.Tc) / (TH.Rw / k);
     H.Tj[j] += (_l[0] - qj) / (TH.Cj * k) * dt; H.Tw[j] += (_l[1] - qw) / (TH.Cw * k) * dt; qc += qj + qw; H.L[j] = _l[0] + _l[1];
     H.der[j] = Math.min(fd(H.Tj[j], TH.lim.j), fd(H.Tw[j], TH.lim.w));
@@ -33,7 +33,7 @@ export function thermalStep(P, dt) {
   }
   const K = H.ks[0] + H.ks[1], UA = (TH.UA0 + TH.UAv * P.u) * K;
   H.Tc += (qc - UA * (H.Tc - H.Ta)) / (TH.Cc * K) * dt;
-  const I = (P.Pel || 0) / P.bat.V, qb = I * I * P.bat.R;
+  const I = P.bat.I ?? (P.Pel || 0) / P.bat.V, qb = I * I * P.bat.R;   // P.bat.I：ext.js の SOC モデルの電流（あれば）
   const qbc = Math.min(TH.UAb * Math.max(0, H.Tb - TH.Tbt), TH.Qb * (P.bat.kwh || 60));   // 電池の冷却（チラー）
   H.Tb += (qb - qbc) / H.Cb * dt;
   H.derB = fd(H.Tb, TH.lim.b);

@@ -86,4 +86,6 @@ function init(){
  addEventListener('keydown',e=>{if(e.key==='Escape'&&MQ.matches){if(body.classList.contains('mMenu')){body.classList.remove('mMenu');more.textContent='⋯'}else close()}});
 }
 // 本体の初期化（コース一覧などの生成）を待ってから組み立てる
-(function wait(n){if($('#sCourse')?.options.length&&$('#sGo')&&$('#list'))init();else if(n<200)setTimeout(()=>wait(n+1),50)})(0);
+// 画面の形（js/modes.js）が「元の画面」以外のときは、このスマホ用UIは使わない
+let uiForm=null;try{uiForm=localStorage.getItem('evsim.ui.v1')}catch(e){}
+if(uiForm==='classic')(function wait(n){if($('#sCourse')?.options.length&&$('#sGo')&&$('#list'))init();else if(n<200)setTimeout(()=>wait(n+1),50)})(0);

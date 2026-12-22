@@ -1,7 +1,7 @@
 // 実コース：中心線・標高・勾配・お手本ライン・速度計画（cars/index.html の buildTrack / buildRacingLine / speedProfile を関数化）
 // ワールド座標は x 東・y 北（m）。元データは y が南向きなので、読み込み時に y を反転する。
 import { CTRL, START_PT, CORNER_NAMES, OKZ, KURA, KURA_Z5, OKZ8, KURA_RDCL, KURA_SURF, OKA_GSIW } from './trackdata.js';
-import { G } from './mass.js';
+import { G, roadLoad } from './mass.js';
 import { driveForceMax, driveMassEq } from './physics.js';
 import { driveAxles } from './spec.js';
 import { buildGGV } from './ggv.js';
@@ -51,14 +51,22 @@ export function nearest(T, x, y, hint = -1, win = 40) {
 }
 // 最小曲率のライン（中心線から ±lim の中）
 // lim, lim2：中心線からの横ずれの上限 [m]。数値か、点ごとの配列
+// 2026-12-12：lim＝外側（コーナーの外）の上限、lim2＝内側（コーナーの内＝曲がる中心の側）の上限。以前は lim2 を使っておらず、内側も外側の上限で切っていた。
+//  内か外かは中心線の曲がり（±30 m でならす）の向きで決める（曲率半径 1500 m より真っすぐなところは両側とも外側の上限）。TRACKDATA.line＝'old' で従来
 function racingLine(T, lim, lim2) {
-  const N = T.N, e = new Float64Array(N), open = T.open, L1 = typeof lim === 'number' ? () => lim : i => lim[i], L2 = typeof lim2 === 'number' ? () => lim2 : i => lim2[i];
+  const N = T.N, e = new Float64Array(N), open = T.open, L0 = typeof lim === 'number' ? () => lim : i => lim[i], LI = typeof lim2 === 'number' ? () => lim2 : i => lim2[i];
+  let LP = L0, LN = L0;
+  if (TRACKDATA.line !== 'old' && T.K) {
+    const w = i => open ? clamp(i, 0, N - 1) : (i + N) % N, h = Math.max(1, Math.round(30 / T.ds)), Kc = new Float64Array(N), KTH = 1 / 1500;
+    for (let i = 0; i < N; i++) { let a = 0; for (let o = -h; o <= h; o++) a += T.K[w(i + o)]; Kc[i] = a / (2 * h + 1); }
+    LP = i => Kc[i] > KTH ? LI(i) : L0(i); LN = i => Kc[i] < -KTH ? LI(i) : L0(i);   // 法線の＋側＝進行方向の左。左に曲がる（K＞0）ときは左が内側
+  }
   for (const k of [32, 16, 8, 4, 2, 1]) for (let it = 0; it < 160; it++) for (let i = 0; i < N; i++) {
     if (open && (i - 2 * k < 0 || i + 2 * k >= N)) continue;
     const a = (i - 2 * k + 2 * N) % N, b = (i - k + N) % N, c = (i + k) % N, d = (i + 2 * k) % N;
     const px = j => T.X[j] + T.NX[j] * e[j], py = j => T.Y[j] + T.NY[j] * e[j];
     const tx = (4 * (px(b) + px(c)) - (px(a) + px(d))) / 6, ty = (4 * (py(b) + py(c)) - (py(a) + py(d))) / 6;
-    const want = (tx - T.X[i]) * T.NX[i] + (ty - T.Y[i]) * T.NY[i]; e[i] = clamp(e[i] + (want - e[i]) * 0.7, -L1(i), L1(i));
+    const want = (tx - T.X[i]) * T.NX[i] + (ty - T.Y[i]) * T.NY[i]; e[i] = clamp(e[i] + (want - e[i]) * 0.7, -LN(i), LP(i));
   }
   const X = new Float64Array(N), Y = new Float64Array(N);
   for (let i = 0; i < N; i++) { X[i] = T.X[i] + T.NX[i] * e[i]; Y[i] = T.Y[i] + T.NY[i] * e[i]; }
@@ -69,10 +77,32 @@ function racingLine(T, lim, lim2) {
     const a = (i - 2 * k + 2 * N) % N, b = (i - k + N) % N, c = (i + k) % N, d = (i + 2 * k) % N;
     const px = j => T.X[j] + T.NX[j] * e[j], py = j => T.Y[j] + T.NY[j] * e[j];
     const tx = (4 * (px(b) + px(c)) - (px(a) + px(d))) / 6, ty = (4 * (py(b) + py(c)) - (py(a) + py(d))) / 6;
-    const want = (tx - T.X[i]) * T.NX[i] + (ty - T.Y[i]) * T.NY[i]; e[i] = clamp(e[i] + (want - e[i]) * 0.7, -L1(i), L1(i));
+    const want = (tx - T.X[i]) * T.NX[i] + (ty - T.Y[i]) * T.NY[i]; e[i] = clamp(e[i] + (want - e[i]) * 0.7, -LN(i), LP(i));
   }
+  if (TRACKDATA.lineP > 2) peakLine(T, e, LP, LN, TRACKDATA.lineP);
   for (let i = 0; i < N; i++) { X[i] = T.X[i] + T.NX[i] * e[i]; Y[i] = T.Y[i] + T.NY[i] * e[i]; }
   return { X, Y, e };
+}
+// 2026-12-14：曲がりの山を低くするライン。最小曲率（Σκ²）のラインから始めて、Σ|κ|^p（既定 p＝3）を重み付き最小二乗のくり返しで小さくする
+//  （重み＝|κ|^(p−2)、半径 300 m より真っすぐなところは同じ重み）。最小曲率は曲がりの合計を減らすため、遅いコーナーの頂点の半径を小さくしてしまう
+//  （鈴鹿ヘアピン 14→12 m）。山を低くすると頂点の速度が上がり、岡山・鈴鹿・モンツァで全車 1〜2% 速くなった。TRACKDATA.lineP＝2 で従来
+function peakLine(T, e, LP, LN, p) {
+  const N = T.N, open = T.open, w = i => open ? clamp(i, 0, N - 1) : (i + N) % N, W = new Float64Array(N).fill(1);
+  const px = j => T.X[j] + T.NX[j] * e[j], py = j => T.Y[j] + T.NY[j] * e[j];
+  const K0 = TRACKDATA.lineK0 ?? 1 / 300, OUT = TRACKDATA.lineOuter ?? 8;
+  for (let outer = 0; outer < OUT; outer++) {
+    const X = new Float64Array(N), Y = new Float64Array(N); for (let i = 0; i < N; i++) { X[i] = px(i); Y[i] = py(i); }
+    const { K } = pathCurv(T, X, Y); let mx = 0;
+    for (let i = 0; i < N; i++) { W[i] = Math.pow(Math.max(Math.abs(K[i]), K0) / K0, p - 2); }
+    { const W2 = Float64Array.from(W); for (let i = 0; i < N; i++) { let a = 0; for (let o = -2; o <= 2; o++) a += W2[w(i + o)]; W[i] = a / 5; } }
+    for (const k of [4, 2, 1]) for (let it = 0; it < 200; it++) for (let i = 0; i < N; i++) {
+      if (open && (i - 2 * k < 0 || i + 2 * k >= N)) continue;
+      const a = w(i - 2 * k), b = w(i - k), c = w(i + k), d = w(i + 2 * k), cx = T.X[i], cy = T.Y[i], nx = T.NX[i], ny = T.NY[i];
+      const kbx = px(a) - 2 * px(b) + cx, kby = py(a) - 2 * py(b) + cy, kix = px(b) - 2 * cx + px(c), kiy = py(b) - 2 * cy + py(c), kcx = cx - 2 * px(c) + px(d), kcy = cy - 2 * py(c) + py(d);
+      const num = W[b] * (kbx * nx + kby * ny) - 2 * W[i] * (kix * nx + kiy * ny) + W[c] * (kcx * nx + kcy * ny), den = W[b] + 4 * W[i] + W[c];
+      const want = -num / den; e[i] = clamp(e[i] + (want - e[i]) * 0.7, -LN(i), LP(i));
+    }
+  }
 }
 function pathCurv(T, X, Y) {
   const N = T.N, w = i => T.open ? clamp(i, 0, N - 1) : (i + N) % N, kraw = new Float64Array(N), K = new Float64Array(N), dsl = new Float64Array(N);
@@ -106,7 +136,10 @@ export function speedProfile(T, path, S, d, opt = {}) {
   for (let i = 0; i < N; i++) {
     const k = Math.abs(K[i]);
     const mi = mu(i);
-    if (gg) { let u = VTOP; if (k > 1e-5) for (let it = 0; it < 8; it++) u = Math.min(VTOP, Math.sqrt(gg.ayMax(u) * lm * mi / k)); V[i] = u; continue; }
+    // 2026-12-11：u²·κ ≦ ayMax(u) を満たす最大の u を二分法で（以前の8回の反復は、ダウンフォースのある車でゆるい曲がりの近くだと収束せず、
+    //  グリップをわずかに変えただけで計画速度が 40 km/h 前後跳ぶことがあった：GT3 のラップが ±0.8 s ぶれる原因）。v.planSolve＝'iter' で従来
+    if (gg) { let u = VTOP; if (k > 1e-5) { if (v.planSolve === 'iter') { for (let it = 0; it < 8; it++) u = Math.min(VTOP, Math.sqrt(gg.ayMax(u) * lm * mi / k)); }
+      else if (VTOP * VTOP * k > gg.ayMax(VTOP) * lm * mi) { let lo = 0, hi = VTOP; for (let it = 0; it < 30; it++) { const x = (lo + hi) / 2; x * x * k <= gg.ayMax(x) * lm * mi ? lo = x : hi = x; } u = lo; } } V[i] = u; continue; }
     const ml = pace ? Math.min(1, mi * v.fr * .8 / MUG) : mi, den = k - MUG * ml * cA; V[i] = k > 1e-5 && den > 0 ? Math.min(VTOP, Math.sqrt(aLat0 * ml / den)) : VTOP;
   }
   // 縦の曲率（2026-12-10）：峠の頂上（凸）では v²·κv だけ車が軽くなり、グリップが減る（物理側は A3 で入っていたが計画には入っていなかった）。
@@ -123,18 +156,18 @@ export function speedProfile(T, path, S, d, opt = {}) {
   if (opt.v0At != null) V[opt.v0At] = .5;
   const nx = i => T.open ? Math.min(i + 1, N - 1) : (i + 1) % N;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); const ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + .6 * v.CdA * vn * vn / m + G * gs(i)); V[i] = Math.min(V[i], Math.sqrt(vn * vn + 2 * ab * dsl[i])); }
+    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); const ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + roadLoad(v, vn, m) / m + G * gs(i)); V[i] = Math.min(V[i], Math.sqrt(vn * vn + 2 * ab * dsl[i])); }
     for (let i = 0; i < N; i++) { if (T.open && i === N - 1) continue; const u = V[i], j = nx(i), mi = mu(i), ay = u * u * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(u) * mi)); let ae = (gg ? Math.max(.2, mi * gg.axMax(u, ay / lm / mi)) : Math.max(.2, (Math.min(aeMax(u), traction * mi * dn(u)) - .6 * v.CdA * u * u / m) * Math.sqrt(1 - use * use))) - G * gs(i); if (pace) ae = Math.min(pace.acc, ae);
       // 2026-12-10：全開加速は駆動系の回転の重さの分だけ遅く（出力で決まるとき。v.planDrv＝'off' で従来）。
       //  変速のトルク切れも計画に入れてみたが、計画の変速位置が実際とずれてアクセルを戻してしまい、GR86 が約3秒遅くなったので入れていない
       if (!pace && v.planDrv !== 'off' && ae > 0) {
-        const aPow = (driveForceMax(S, u) - .6 * v.CdA * u * u - .011 * m * G) / (m + driveMassEq(S, u)) - G * gs(i); ae = Math.min(ae, Math.max(.2, aPow));
+        const aPow = (driveForceMax(S, u) - roadLoad(v, u, m)) / (m + driveMassEq(S, u)) - G * gs(i); ae = Math.min(ae, Math.max(.2, aPow));
       }
       V[j] = Math.min(V[j], Math.sqrt(Math.max(.25, u * u + 2 * ae * dsl[i]))); }
   }
   for (let i = 0; i < N; i++) { const j = nx(i); Acc[i] = (V[j] * V[j] - V[i] * V[i]) / (2 * dsl[i]); }
   const A2 = Float64Array.from(Acc); for (let i = 0; i < N; i++) { let s = 0, n = 0; for (let o = -2; o <= 2; o++) { const j = T.open ? i + o : (i + o + N) % N; if (j >= 0 && j < N) { s += Acc[j]; n++; } } A2[i] = s / n; }
-  return { V, Acc: A2, K };
+  return { V, Acc: A2, K, gg };   // gg：運転ロボットが曲がりながらのブレーキ量に使う（2026-12-14 案2）
 }
 
 // 区間ごとの道幅（全幅 m）。表は [区間の始まりの距離 m, 全幅 m]。区間の境目は約40mでなめらかにつなぐ
@@ -151,9 +184,11 @@ const WIDTH = {
 const RNK_W = { '5.5m-13m未満': 6.0, '3m-5.5m未満': 4.0, '3m未満': 2.9 };
 WIDTH.kuragari = KURA_RDCL.map(([a, c]) => [a, RNK_W[c]]);
 // 路面の種類ごとのμの倍率（推定）。乾燥はアスファルトとコンクリートを同じ、石畳を少し低く。濡れは一般的な目安からの推定
+import { wxOf, wetMu, waterFilm } from './ext.js';
 export const SURF_MU = { dry: { asphalt: 1, concrete: 1, cobblestone: .85 }, wet: { asphalt: .75, concrete: .7, cobblestone: .55 } };
 // コースデータの版：'gsi'＝B3 の取り直し（既定）、'old'＝従来（20mおきの標高・推定の道幅）
-export const TRACKDATA = { v: 'gsi' };
+// line：限界・お手本のラインの道の端の余裕（2026-12-12）。'car'＝車幅と縁石に合わせる（既定）、'side'＝内側の余裕だけ直す（端の余裕は固定の 1.9／1.2 m）、'old'＝従来（両側とも 1.9 m）
+export const TRACKDATA = { v: 'gsi', line: 'car', lineP: 3 };   // lineP：ラインの作り方（3＝曲がりの山を低くする、2026-12-14。2＝従来の最小曲率）
 function widthArray(T, table, s0, rev, len) {
   const N = T.N, raw = new Float64Array(N), at = s => { let w = table[0][1]; for (const [a, ww] of table) if (s >= a) w = ww; return w; };
   for (let i = 0; i < N; i++) { let s = (i - s0) * T.ds; if (rev) s = len - s; if (!T.open) s = ((s % (N * T.ds)) + N * T.ds) % (N * T.ds); raw[i] = at(s) / 2; }
@@ -189,9 +224,58 @@ function okaEdges(T) {
   const ctrl = []; for (let i = 0; i < N; i += 5) ctrl.push([T.X[i] + T.NX[i] * c[i], T.Y[i] + T.NY[i] * c[i]]);
   return { hw, c, ctrl };
 }
+// ---- 外部コース（2026-12-11）：courses/*.json（evsim-course/1）を読み込んで走らせる。形式は courses/FORMAT.md
+//  pts：[緯度, 経度, 標高m] を走る向きに並べた中心線（周回コースはコントロールラインから）。PC の tools/fetch_course.mjs で
+//  OpenStreetMap（道の形）と国土地理院 標高API（標高）から作る。道幅は width（数値か [距離m, 全幅m] の表）、無ければ推定値
+const EXT = {};
+export function registerCourse(def) {
+  if (!def || def.format !== 'evsim-course/1' || !Array.isArray(def.pts) || def.pts.length < 4) throw new Error('evsim-course/1 の形式ではありません');
+  EXT[def.id] = def; for (const k of Object.keys(cache)) if (k.startsWith(def.id + ':') || k.startsWith(def.id + '_dn:')) delete cache[k];
+  const list = def.courses || (def.closed
+    ? [{ id: def.id + '_ref', name: def.name + ' 1周（お手本ライン）', line: 'line', mode: 'ref' }, { id: def.id + '_lim', name: def.name + ' 1周（限界）', line: 'line', mode: 'limit' }]
+    : [{ id: def.id + '_nor', name: def.name + ' 上り：ふだんの運転', line: 'keep', mode: 'pace', pace: { lat: .3, brk: 2.5, acc: 1.5, vtop: def.vLimit ?? 40 } },
+       { id: def.id + '_lim', name: def.name + ' 上り：全開（道幅いっぱい）', line: 'line', mode: 'limit' },
+       { id: def.id + '_dn', name: def.name + ' 下り：ふだんの運転', dn: true, line: 'keep', mode: 'pace', pace: { lat: .3, brk: 2.5, acc: 1.2, vtop: def.vLimit ?? 40 } }]);
+  for (const c of list) { const e = { ...c, track: c.track || (c.dn ? def.id + '_dn' : def.id), ext: def.id }; const k = COURSES.findIndex(x => x.id === e.id); if (k >= 0) COURSES[k] = e; else COURSES.push(e); }
+  return list.map(c => c.id);
+}
+// スマホの記録を重ねるための座標の原点（phonelog.js の GEO と同じ形。下りも同じ原点＝上りの最初の点で、buildExt の dn は点を逆順にするので下りは最後の点）
+export function extGeo(id) { const dn = id.endsWith('_dn'), d = EXT[id.replace(/_dn$/, '')]; if (!d) return null; const p = dn ? d.pts.at(-1) : d.pts[0]; return { lat0: p[0], lon0: p[1], ax: 1, bx: 0, ay: 1, by: 0 }; }
+export function extCourses() { return Object.values(EXT).map(d => ({ id: d.id, name: d.name, closed: !!d.closed, n: d.pts.length, lenRef: d.lenRef })); }
+function buildExt(def, dn) {
+  const pts = dn ? [...def.pts].reverse() : def.pts, la0 = pts[0][0], lo0 = pts[0][1], D = Math.PI / 180, RE = 6378137, kx = RE * Math.cos(la0 * D) * D, ky = RE * D;
+  let c = pts.map(p => [(p[1] - lo0) * kx, (p[0] - la0) * ky]);
+  // 近すぎる点（1.5m未満）は捨てる（スプラインが暴れないように）
+  { const q = [c[0]]; for (const p of c.slice(1)) if (Math.hypot(p[0] - q.at(-1)[0], p[1] - q.at(-1)[1]) >= 1.5) q.push(p); c = q; }
+  const cum = [0]; for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]));
+  const zs = pts.map(p => Number.isFinite(p[2]) ? p[2] : 0), Lp = cum.at(-1);
+  let T, startI = 0, finishI = 0, Lrun;
+  if (def.closed) { T = buildCenter(c, c[0], false, def.sig ?? 9); Lrun = T.N * T.ds; }
+  else {
+    const n = c.length, ext = (p, q, dd) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * dd, p[1] + (p[1] - q[1]) / l * dd]; };
+    T = buildCenter([ext(c[0], c[1], 90), ext(c[0], c[1], 45), ...c, ext(c[n - 1], c[n - 2], 50), ext(c[n - 1], c[n - 2], 110)], null, true, def.sig ?? 3);
+    startI = nearest(T, c[0][0], c[0][1]); finishI = nearest(T, c[n - 1][0], c[n - 1][1]); Lrun = (finishI - startI) * T.ds;
+  }
+  // 標高：元の点の通過距離に比例させて写す（中心線の長さと元の折れ線の長さのずれは比で吸収）
+  const zAt = sm => { const u = clamp(sm, 0, Lp); let k = 0, a = 0, b = cum.length - 1; while (b - a > 1) { k = (a + b) >> 1; if (cum[k] <= u) a = k; else b = k; } const f = (u - cum[a]) / ((cum[b] - cum[a]) || 1); return zs[a] + (zs[b] - zs[a]) * f; };
+  T.Z = new Float64Array(T.N); for (let i = 0; i < T.N; i++) T.Z[i] = zAt(clamp((i - startI) * T.ds, 0, Lrun) * Lp / Lrun);
+  T.GR = gradeFromZ(T, T.Z);
+  const wt = typeof def.width === 'number' ? [[0, def.width]] : Array.isArray(def.width) ? def.width : [[0, def.closed ? 12 : 6]];
+  const wtab = dn ? wt.map(([a, w], k) => [k + 1 < wt.length ? Lp - wt[k + 1][0] : 0, w]).reverse() : wt;   // 下りは表を逆向きに
+  T.HWa = widthArray(T, wtab.map(([a, w]) => [a * Lrun / Lp, w]), startI, false, Lrun);
+  T.HW = Math.max(...T.HWa); T.id = def.id + (dn ? '_dn' : ''); T.name = def.name + (dn ? '（下り）' : ''); T.startI = startI; T.finishI = finishI; T.names = [];
+  if (def.surf) { T.SURF = new Array(T.N); for (let i = 0; i < T.N; i++) { let sm = clamp((i - startI) * T.ds, 0, Lrun) * Lp / Lrun; if (dn) sm = Lp - sm; let k = def.surf[0][1]; for (const [a, kk] of def.surf) if (sm >= a) k = kk; T.SURF[i] = k; } }
+  const mOut = def.closed ? 1.9 : KM, mIn = def.closed ? 1.2 : KM;
+  T.line = racingLine(T, T.HWa.map(h => Math.max(h - mOut, 0)), T.HWa.map(h => Math.max(h - mIn, 0)));
+  if (!def.closed) { const ke = T.HWa.map(h => Math.max(h - 1.45, 0)), KX = new Float64Array(T.N), KY = new Float64Array(T.N); for (let i = 0; i < T.N; i++) { KX[i] = T.X[i] + T.NX[i] * ke[i]; KY[i] = T.Y[i] + T.NY[i] * ke[i]; } T.keep = { X: KX, Y: KY, e: ke }; }
+  const sec = def.sections || [[0, '全体']], up = sec.map(([a, n], k) => ({ n, s0: a * Lrun / Lp, s1: (k + 1 < sec.length ? sec[k + 1][0] * Lrun / Lp : Lrun) }));
+  T.secs = dn ? up.reverse().map(q => ({ n: q.n, s0: Lrun - q.s1, s1: Lrun - q.s0 })) : up;
+  T.src = def.source; T.lenRef = def.lenRef; T.kerb = def.closed ? (def.kerb ?? 0) : null;
+  return T;
+}
 let cache = {};
 export function getTrack(id) {
-  const ck = id + ':' + TRACKDATA.v, nu = TRACKDATA.v !== 'old';
+  const ck = id + ':' + TRACKDATA.v + ':' + TRACKDATA.line + ':' + TRACKDATA.lineP + ':' + (TRACKDATA.lineK0 ?? '') + ':' + (TRACKDATA.lineOuter ?? ''), nu = TRACKDATA.v !== 'old';
   if (cache[ck]) return cache[ck];
   let T;
   if (id === 'okayama') {
@@ -203,6 +287,7 @@ export function getTrack(id) {
     T.Z = Z; T.GR = gradeFromZ(T, Z); T.HWa = ow ? okaEdges(T).hw : widthArray(T, WIDTH.okayama, 0, false); T.HW = Math.max(...T.HWa); T.id = id; T.name = '岡山国際サーキット'; T.startI = 0; T.finishI = 0;
     T.names = CORNER_NAMES.map(([n, p0, p1]) => ({ name: n, a: nearest(T, p0[0], -p0[1]), b: nearest(T, p1[0], -p1[1]) }));
     T.line = racingLine(T, T.HWa.map(h => h - 1.9), T.HWa.map(h => h - 1.2));
+    T.kerb = 0;   // 岡山の道幅（写真で測った端）より外に縁石をどれだけ使えるかは調べていない
     // 区間：前のコーナーの出口から、そのコーナーの出口まで（最後はコントロールラインまで＝メインストレート）
     { const L = T.N * T.ds, ex = T.names.map(c => c.b * T.ds); T.secs = T.names.map((c, k) => ({ n: c.name, s0: k ? ex[k - 1] : 0, s1: ex[k] })); T.secs.push({ n: 'メインストレート', s0: ex.at(-1), s1: L }); }
   } else if (id === 'kuragari' || id === 'kuragari_dn') {
@@ -224,7 +309,8 @@ export function getTrack(id) {
     { const L = (finishI - startI) * T.ds, B = [[0, 'ふもと（住宅街）'], [900, '急坂①'], [1600, '急坂②'], [2250, 'ヘアピン'], [2400, '急坂③'], [2650, '峠の手前（狭い）']];
       const up = B.map(([a, n], k) => ({ n, s0: a, s1: k + 1 < B.length ? B[k + 1][0] : L }));
       T.secs = dn ? up.reverse().map(q => ({ n: q.n, s0: L - q.s1, s1: L - q.s0 })) : up; }
-  } else throw new Error('unknown track ' + id);
+  } else if (EXT[id.replace(/_dn$/, '')]) T = buildExt(EXT[id.replace(/_dn$/, '')], id.endsWith('_dn'));
+  else throw new Error('unknown track ' + id);
   // 路面の上下入力用の標高：元の標高は20mおきの値なので、折れ点が段差にならないよう約±30mでならす（B3 の5mおきの値では約±15m）
   { const N = T.N, w = i => T.open ? clamp(i, 0, N - 1) : (i + N) % N, sg = nu ? 4 : 8, Zs = new Float64Array(N); let ws = 0; const gw = []; for (let o = -3 * sg; o <= 3 * sg; o++) { gw.push(Math.exp(-o * o / (2 * sg * sg))); ws += gw.at(-1); }
     for (let i = 0; i < N; i++) { let a = 0; for (let o = -3 * sg; o <= 3 * sg; o++) a += T.Z[w(i + o)] * gw[o + 3 * sg]; Zs[i] = a / ws; } T.Zs = Zs; }
@@ -246,10 +332,25 @@ export const COURSES = [
   { id: 'kur_lim', track: 'kuragari', name: '暗峠 上り：全開（道幅いっぱい・限界）', line: 'line', mode: 'limit' },
   { id: 'kur_dn', track: 'kuragari_dn', name: '暗峠 下り：ふだんの運転（回生・ブレーキの確認）', line: 'keep', mode: 'pace', pace: { lat: .3, brk: 2.5, acc: 1.2, vtop: 30 } },
 ];
+// 車幅と縁石に合わせたライン（2026-12-12）：サーキット（T.kerb がある）の限界・お手本のラインは、車の中心が道の端から
+//  外側は 半幅＋LINE_GAP.out−縁石、内側は 半幅＋LINE_GAP.in−縁石 より端へ寄らない。縁石＝コースの kerb [m]（道幅データの端より外に使える幅、既定 0）。
+//  以前は車に関係なく外側 1.9 m（内側も 1.9 m：racingLine が内側の値を使っていなかった）。v.lineMrg＝[外, 内] [m] で車ごとに上書き、TRACKDATA.line＝'side'・'old' で固定。道（暗峠など）は従来のまま
+export const LINE_GAP = { out: .2, in: 0 };
+export function lineFor(T, v) {
+  if (TRACKDATA.line !== 'car' || T.kerb == null) return T.line;
+  const hw = (v.Wd || 1800) / 2000, m = Array.isArray(v.lineMrg) ? v.lineMrg : [hw + LINE_GAP.out - T.kerb, hw + LINE_GAP.in - T.kerb];
+  const mo = Math.round(m[0] * 20) / 20, mi = Math.round(m[1] * 20) / 20, key = mo + '/' + mi;   // 5 cm 刻みで覚えておく
+  T.lines ??= {};
+  return T.lines[key] ??= racingLine(T, T.HWa.map(h => Math.max(h - mo, 0)), T.HWa.map(h => Math.max(h - mi, 0)));
+}
 export function coursePlan(cid, S, d, opt = {}) {
-  const C = COURSES.find(c => c.id === cid), T = getTrack(C.track), path = T[C.line];
+  const C = COURSES.find(c => c.id === cid), T = getTrack(C.track), path = C.line === 'line' ? lineFor(T, S.veh) : T[C.line];
   const pace = C.pace ? { ...C.pace, vtop: C.pace.vtop / 3.6 } : null;
   const tb = SURF_MU[opt.road || 'dry'] || SURF_MU.dry, MU = Float64Array.from(T.SURF, k => tb[k] ?? 1);
   const po = { limit: C.mode === 'limit', pace, v0At: T.open ? T.startI : null, latMul: !pace && opt.latMul ? opt.latMul : 1, mu: MU };
-  return { C, T, path, prof: speedProfile(T, path, S, d, po), MU };
+  let prof = speedProfile(T, path, S, d, po);
+  // 雨（2026-12-11、ext.js）：計画の速度での濡れた路面のμ（水膜・速度・ハイドロプレーニング）を掛けて計画し直す（6回、速度を半分ずつ寄せる）
+  const wx = wxOf(S.veh);
+  if (wx.rain > 0) { const h = waterFilm(wx.rain), p0 = S.veh.pTire ?? 230; let Vu = Float64Array.from(prof.V); for (let it = 0; it < 6; it++) { const M2 = Float64Array.from(MU, (m, i) => m * wetMu(wx.rain, Vu[i], p0, h)); prof = speedProfile(T, path, S, d, { ...po, mu: M2 }); Vu = Float64Array.from(Vu, (x, i) => .5 * x + .5 * prof.V[i]); } }   // 速度を半分ずつ寄せて収束させる
+  return { C, T, path, prof, MU };
 }

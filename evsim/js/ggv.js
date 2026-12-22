@@ -6,9 +6,10 @@
 import { G } from './mass.js';
 import { driveAxles } from './spec.js';
 import { mfForWheel, mfCoef } from './tire_mf.js';
-import { driveForceMax, createVehicle, place, step, liftForce } from './physics.js';
+import { driveForceMax, createVehicle, place, step, liftForce, dcMax } from './physics.js';
 import { axleTqMax } from './motorfit.js';
 import { DEG, qHalf } from './mass.js';
+import { comboCal, comboK } from './combocal.js';
 
 const m2 = x => x / 1000;
 // 運転ロボットのブレーキ指令の上限（run.js、車重×G の倍数）。ダウンフォースの大きい車の高速域では、タイヤより先にこちらで決まる
@@ -49,7 +50,7 @@ export function buildGGV(S, d, muScale = 1, opt = {}) {
       if (Fx > driveForceMax(S, u)) return false;
       if (ice) fxA = drv[0] && drv[1] ? [Fx / 2, Fx / 2] : drv[0] ? [Fx, 0] : [0, Fx];
       else {
-        const w = u / R, cF = drv[0] ? axleTqMax(v, 0, drv, w, R) : 0, cR = drv[1] ? axleTqMax(v, 1, drv, w, R) : 0, c = cF + cR;
+        const gk = v.grK ?? 1, w = u / R, cF = drv[0] ? gk * axleTqMax(v, 0, drv, w * gk, R) : 0, cR = drv[1] ? gk * axleTqMax(v, 1, drv, w * gk, R) : 0, c = cF + cR;   // gk：減速比の倍率（2026-12-11）
         if (c <= 0) return false; fxA = [Fx * cF / c, Fx * cR / c];
       }
     } else { { const bc = brkCap(S, u, m); if (-Fx > bc + liftForce(S, u, bc, m)) return false; } fxA = [Fx * bF, Fx * (1 - bF)]; }   // ブレーキの指令の上限（運転ロボット）
@@ -87,32 +88,46 @@ export function buildGGV(S, d, muScale = 1, opt = {}) {
   };
   // 横の限界を物理モデルで確かめて縮める：一定速度でゆっくり操舵を増やしたときの最大横加速度（準定常）÷ 線図の値
   //  （線図にないキャンバー・トー・K&C・内輪の駆動などの影響をまとめて入れる。μ の使い方 muScale はそのまま掛ける）
-  const cal0 = opt.cal === false ? null : latCal(S, VMAX, u => at(AY, u) / muScale), cal = cal0 && cal0.length ? cal0 : null, kLat = u => !cal ? 1 : u <= cal[0].u ? cal[0].k : u >= cal.at(-1).u ? cal.at(-1).k : (() => { for (let i = 1; i < cal.length; i++) if (u <= cal[i].u) { const A = cal[i - 1], B = cal[i], f = (u - A.u) / (B.u - A.u); return A.k + (B.k - A.k) * f; } })();
-  return {
+  const cal0 = opt.cal === false ? null : latCal(S, VMAX, u => at(AY, u) / muScale, muScale), cal = cal0 && cal0.length ? cal0 : null, kLat = u => !cal ? 1 : u <= cal[0].u ? cal[0].k : u >= cal.at(-1).u ? cal.at(-1).k : (() => { for (let i = 1; i < cal.length; i++) if (u <= cal[i].u) { const A = cal[i - 1], B = cal[i], f = (u - A.u) / (B.u - A.u); return A.k + (B.k - A.k) * f; } })();
+  const gg = {
     du, NU, VMAX, AY, AX, BX, cal,
     ayMax: u => at(AY, u) * kLat(u),                      // 最大横加速度（m/s²）
     axMax: (u, ay) => at2(AX, u, ay / kLat(u)),           // 横加速度 ay のときの最大加速度（空気抵抗・転がり抵抗を差し引いた正味）
     bxMax: (u, ay) => at2(BX, u, ay / kLat(u)),           // 同じく最大減速度（空気抵抗・転がり抵抗を含む正味、正の値）
   };
+  // 2026-12-14：曲がりながらの加速・減速の限界も物理モデルで確かめて掛ける（combocal.js）。μ の使い方 1.0 の線図で測った倍率を
+  //  どの muScale の線図にも使う。v.comboCal＝'off' で従来（楕円の式そのまま）
+  if (opt.combo === false || S.veh.comboCal === 'off' || opt.cal === false) return gg;
+  const ref = muScale === 1 ? gg : buildGGV(S, d, 1, { ...opt, combo: false });
+  const cc = comboCal(S, ref, brkCap), ax0 = gg.axMax, bx0 = gg.bxMax, fr = (u, ay) => Math.abs(ay) / Math.max(gg.ayMax(u), 1e-3);
+  // 'acc'＝加速だけ、'brk'＝減速だけ掛ける（どちらが効いているかを調べる用）
+  const cm = S.veh.comboCal, uA = cm !== 'brk', uB = cm !== 'acc';
+  return { ...gg, combo: cc, axMax: (u, ay) => ax0(u, ay) * (uA ? comboK(cc.a, u, fr(u, ay), true) : 1), bxMax: (u, ay) => bx0(u, ay) * (uB ? comboK(cc.b, u, fr(u, ay)) : 1) };
 }
 
 // 準定常の横の限界（物理モデル）。同じ SPEC では使い回す
 const CAL = new Map();
 //  refAy(u)：線図の横の限界（μ そのまま）。速度を保てない車（出力不足）もあるので、その時点の速度での比 ay/refAy(u) の最大を使う
-export function latCal(S, VMAX, refAy) {
-  const key = JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0]);
+// 2026-12-12：覚えておく鍵に muScale（限界 1.0・お手本 0.92）を入れた。以前は入っておらず、同じ車で お手本→限界 の順に走らせると限界でも
+//  お手本の線図で測った補正を使い回していた（岡山の限界が走らせる順番で 0.1 s ほど変わった）
+export function latCal(S, VMAX, refAy, tag = 1) {
+  const key = JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0, tag]);
   if (CAL.has(key)) return CAL.get(key).map(c => ({ ...c }));
   const out = [];
   for (const kmh of [40, 90, 160]) {
     const V = Math.min(kmh / 3.6, VMAX * .9); if (out.length && V <= out.at(-1).u + 1) continue;
     const P = createVehicle(S, { esc: false }); place(P, 0, 0, 0, V);
-    let best = 0, tb = 0, t = 0; const dt = .0005;
-    while (t < 22) {
-      const e = V - P.u, o = { thr: Math.max(0, Math.min(1, e * .8)), brk: e < -.3 ? Math.min(.3, -e * .2) : 0, delta: Math.min(t, 20) * DEG };
+    let best = 0, tb = 0, t = 0; const dt = .0005, dStop = dcMax(S.veh) / DEG, dCap = S.veh.latCalSteer === 'old' ? 20 : Math.max(20, dStop);   // 2026-12-12：20° より大きく切れる車は最大舵角まで
+    while (t < dCap + 2) {
+      const e = V - P.u, o = { thr: Math.max(0, Math.min(1, e * .8)), brk: e < -.3 ? Math.min(.3, -e * .2) : 0, delta: Math.min(t, dCap) * DEG };
       step(P, dt, o); t += dt;
       if (t > 1 && P.u > V * .7) { const k = Math.abs(P.ay) / Math.max(refAy(P.u), 1e-3); if (k > best) { best = k; tb = t; } }
       if (Math.abs(Math.atan2(P.vv, P.u)) > .3 || (best > .3 && t - tb > 2)) break;   // 横G が2秒増えなければ打ち切り
     }
+    // 2026-12-12：横G が車の最大舵角に着いたところで最大になったときは、タイヤの限界ではなく
+    //  切れ角の限界（40 km/h で小さい半径を回ろうとしたため）。実際のコーナーの半径とは関係ないので使わない（グリップの大きい F2004・GT3 で
+    //  低速の横の限界が 4割・2割 低く出ていた）。v.latCalSteer＝'old' で従来
+    if (S.veh.latCalSteer !== 'old' && best > .1 && Math.min(tb, dCap) >= dStop - .5) continue;
     if (best > .1) out.push({ u: V, k: Math.min(1.05, Math.max(.6, best)) });
   }
   if (CAL.size > 50) CAL.clear(); CAL.set(key, out);
