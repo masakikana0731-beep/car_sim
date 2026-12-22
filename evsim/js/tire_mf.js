@@ -58,3 +58,11 @@ export function mfForces(K, Fz, kappa, alpha, gamma, muScale, out) {
   out.fx = Gxa * Fx0; out.fy = Gyk * Fy0 + SVyk; out.dx = Math.max(Dx, 1); out.dy = Math.max(Dy, 1); out.kx = Kx;
   return out;
 }
+
+// ニューマチックトレール [m]（2026-12-22）：MF 5.2 のトレールの形（vdyn tire.py と同じ。QBZ1 8・QCZ1 1.2・QEZ1 −2、残りの項は 0）。
+//  t0：静的荷重 fn でのすべり角 0 のトレール [m]（車の設定 tp）。荷重に比例し（QDZ2＝0）、すべり角とともに減る（5°で約0.6倍、10°で約0.2倍）。
+//  従来の t0×(1−摩擦円の使用率) は、線形域（すべり角1〜2°）でもトレールを3〜4割減らしていた
+export function mfTrail(t0, fz, fn, alpha, muScale = 1) {
+  const Bt = 8 / Math.max(muScale, .05), Ct = 1.2, Et = -2, a = Math.abs(alpha), x = Bt * a;
+  return Math.max(0, t0 * fz / Math.max(fn, 1) * Math.cos(Ct * Math.atan(x - Et * (x - Math.atan(x)))) * Math.cos(alpha));
+}
