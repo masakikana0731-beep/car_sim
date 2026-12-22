@@ -16,7 +16,7 @@ export const ICE_EFF = .25, FUEL_MJ = 32.0, IDLE_LH = .7;
 const SLP = 3;   // スラローム1周期 [s]
 // 開いた道（暗峠）のライン追従の前方注視距離 Ld = clamp(LDA + LDB·u, LDM, 26) [m]。狭い道でコーナーの内側を切らないよう短め（2026-12-09 調整）
 const LDA = 2, LDB = .4, LDM = 3;
-export const DRV = { ca: 4, cb: .5, cmax: 26, ldR: 2.5, ldV: 40, kd: .5, kLate: 10, tLate: .1, useT: .97, useK: .85, mLate: .98, exOff: .5, vRec: .08, ppFF: 1, tff: .1 };   // kLate・tLate・mLate：計画より遅いときのブレーキの遅らせ方（mLate＝計画の減速の線より2%下をねらう余裕）
+export const DRV = { ca: 4, cb: .5, cmax: 26, ldR: 2.5, ldV: 40, kd: .5, kLate: 10, tLate: .1, useT: .99, useK: .95, useT0: .97, useK0: .85, mLate: .98, exOff: .5, vRec: .08, ppFF: 1, tff: .1 };   // kLate・tLate・mLate：計画より遅いときのブレーキの遅らせ方（mLate＝計画の減速の線より2%下をねらう余裕）。useT・useK：駆動輪の使用率が useT を越えたらアクセルを useK 倍（useT0・useK0 は veh.drvCut＝'off' の従来の値）
 // タイヤの横力が最大になる横すべり角（physics.js の MF：C=1.3、E=-0.6、B=Ca/(C·D) から、ピークは B·tanα ≒ 2.06 → tanα ≒ 2.68·μFz/Ca）
 const ALPK = 2.68;
 // 限界走行の走り方（全開のときの味付け）。std＝標準、under＝アンダー気味（速めに進入しブレーキを残さない＝前が先に限界、早めにアクセル）、
@@ -186,7 +186,10 @@ function courseRun(S, cid, o) {
     // 以前は車体の横すべり角 β > 2.5° で戻していたが、低速のヘアピンでは滑っていなくても β は幾何学的に大きい（≒ 後軸までの距離／半径）ため、不要に戻していた
     const arr = P.u > 3 ? Math.abs((P.al[2] + P.al[3]) / 2) / alpk(1) : 0, ovr = Math.max(0, arr - ST.rpk);
     const bx = P.u > 3 ? Math.abs(beta - Math.atan(P.b * P.r / P.u)) / DEG : 0;   // 幾何学的な分を引いた β
-    if (ovr > 0) thr *= clamp(1 - ovr / .5, 0, 1);
+    // 2026-12-22：前輪駆動（後輪を駆動しない車）は、後輪が流れてもここではアクセルを戻さない（戻すと後輪の荷重が抜けて回りやすい）。
+    //  車体の横すべり角が大きいときに戻す次の行は、回りすぎの安全のため全車に残す。veh.fwdLift＝'off' で従来
+    const fwd = P.drv[0] && !P.drv[1] && S.veh.fwdLift !== 'off';
+    if (ovr > 0 && !fwd) thr *= clamp(1 - ovr / .5, 0, 1);
     if (bx > ST.beta) thr *= clamp(1 - (bx - ST.beta) / 4, 0, 1);
     // 駆動輪の摩擦円：横力に使っている分を除いた残りの縦力までに駆動を抑える（なめらかなトラクション制御）。
     // 以前は使用率 97% 超で 0.7 倍にする入り切りで、ハイパワーの後輪駆動（Formula E など）が直線でも「滑る→戻す」を繰り返して蛇行していた
@@ -195,7 +198,9 @@ function courseRun(S, cid, o) {
       const cap = clamp(avail / Math.max(driveForceMax(S, P.u), 1), .15, 1); X.tcap = X.tcap == null ? cap : X.tcap + (cap - X.tcap) * .02; thr = Math.min(thr, X.tcap);
     }
     const useD = Math.max(...P.use.filter((_, k) => P.drv[k < 2 ? 0 : 1])) || 0;
-    if (useD > DRV.useT && thr > .3) thr = Math.max(.3, thr * DRV.useK);
+    // 2026-12-22：絞りを 97%・0.85 倍から 99%・0.95 倍に弱めた。絞りすぎて出口の加速が計画に届かず、踏み直しも増えていた。veh.drvCut＝'off' で従来
+    const oldCut = S.veh.drvCut === 'off', useT = oldCut ? DRV.useT0 : DRV.useT, useK = oldCut ? DRV.useK0 : DRV.useK;
+    if (useD > useT && thr > .3) thr = Math.max(.3, thr * useK);
     // 摩擦円：横Gが出ている間は、ブレーキの強さを残りのグリップ以内に抑える。横滑りが大きいときはブレーキも緩める
     const fzG = P.Fz ? (P.Fz[0] + P.Fz[1] + P.Fz[2] + P.Fz[3]) / (m * G) : 1, cap = .95 * S.veh.fr * (P.muRd ?? 1) * (P.muX ?? 1) * Math.max(1, fzG || 1);   // ダウンフォースで増えた分のグリップも使える
     const ayg = Math.abs(P.ay) / G, capT = cap * (S.veh.capT ?? DRV.capT ?? 1), gg = prof.gg, mf = (P.muRd ?? 1) * (P.muX ?? 1);

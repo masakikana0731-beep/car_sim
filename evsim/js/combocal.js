@@ -44,7 +44,10 @@ function test(S, gg, brkCap, V0, frac, mode, how) {
 }
 
 const CAL = new Map();
-export function comboKey(S) { return JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0]); }
+// 運転手だけの設定（限界線図には関係しない）は鍵から外す。入れると、切り替えただけで前もって計算した表が使えなくなり、タイムがずれる（2026-12-22）
+const DRIVER_KEYS = new Set(['drvCut', 'fwdLift']);
+export const noDriverKeys = (k, v) => DRIVER_KEYS.has(k) ? undefined : v;
+export function comboKey(S) { return JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0], noDriverKeys); }
 // FNV-1a（32 bit）2 本＋長さ。表を引く鍵
 export function hashKey(k) { let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995; for (let i = 0; i < k.length; i++) { const c = k.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = Math.imul(b ^ c, 0x5bd1e995) >>> 0; } return a.toString(36) + b.toString(36) + k.length.toString(36); }
 // gg：μ の使い方 1.0、この補正なしの線図。返り値 { a: 加速の行, b: 減速の行 }、行＝{ u, pts:[{ u, f, k }] }
