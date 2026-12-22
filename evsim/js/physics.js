@@ -5,7 +5,7 @@
 import { G, DEG, massProps, qHalf, airU } from './mass.js';
 import { driveAxles } from './spec.js';
 import { axleTqMax } from './motorfit.js';
-import { mfForWheel, mfForces, mfCoef } from './tire_mf.js';
+import { mfForWheel, mfForces, mfCoef, mfTrail } from './tire_mf.js';
 import { buildEmap, emapPower } from './emap.js';
 import { createThermal, thermalStep } from './thermal.js';
 import { batteryKwh } from './cycles.js';
@@ -79,7 +79,7 @@ export function createVehicle(S, opt = {}) {
     // エネルギー（J）：駆動用の電力量（正＝放電）、回生で戻った量、摩擦ブレーキで捨てた量
     Ebat: 0, Ereg: 0, Efric: 0, Pel: 0, Pmech: 0, Freg: 0 };
   // タイヤモデル：v.tyre＝'mf'（Magic Formula 5.2、既定）または 'simple'（2026-12-09 以前の簡略モデル）
-  P.lsdT = [0, 0]; P.tcs = [1, 1, 1, 1]; P.Itw = [v.It, v.It, v.It, v.It];
+  P.lsdT = [0, 0]; P.trl = [0, 0, 0, 0]; P.tcs = [1, 1, 1, 1]; P.Itw = [v.It, v.It, v.It, v.It];
   P.qh = qHalf(v);   // ρ/2（気温・気圧から。既定 0.6）
   P.mf = (v.tyre ?? 'mf') === 'mf' ? Fz0.map((f, i) => v.tir ? mfCoef(v.tir) : mfForWheel(v.fr, P.Ca[i], f, undefined, v.lsens)) : null; P._t = { fx: 0, fy: 0, dx: 1, dy: 1, kx: 0 };   // v.tir：.tir の係数をそのまま全輪に使う（照合用）
   // 電力：v.eff＝'map'（モーター＋インバーターの損失の表、既定）または 'const'（効率 etaM 一定、2026-12-09 以前）。電池は内部抵抗だけの簡易モデル
@@ -244,7 +244,7 @@ export function step(P, dt, o, env) {
   for (let i = 0; i < 4; i++) {
     const fr = i < 2, sg = P.sg[i], toe = (fr ? v.toeF : v.toeR) * DEG + (fr ? v.bsF : v.bsR) * RPM * P.defl[i];
     let tgt = fr ? -v.csF * DEG / 1000 * P.fyw[i] : v.csR * DEG / 1000 * P.fyw[i];
-    if (fr) { const tp = v.tp / 1000 * Math.max(0, 1 - P.use[i]), Mk = -(tp + v.mt / 1000) * P.fyw[i] - sg * v.ko / 1000 * P.fxw[i]; tgt += Mk / (v.Ks / DEG); }
+    if (fr) { const tp = P.trl[i], Mk = -(tp + v.mt / 1000) * P.fyw[i] - sg * v.ko / 1000 * P.fxw[i]; tgt += Mk / (v.Ks / DEG); }
     P.dc[i] += (tgt - P.dc[i]) * flt; P.toe[i] = toe; P.dl[i] = dA[i] - sg * toe + P.dc[i];
   }
   // 路面入力
@@ -304,7 +304,10 @@ export function step(P, dt, o, env) {
       if (P.w[i] > .1) fx -= .011 * fz; P.use[i] = Math.hypot(fx, fy) / (mu * fz);
       }
     } else { P.use[i] = 0; P.gam[i] = 0; }
-    P.fxw[i] = fx; P.fyw[i] = fy; const Msat = -(v.tp / 1000 * Math.max(0, 1 - P.use[i])) * fy;
+    P.fxw[i] = fx; P.fyw[i] = fy;
+    // トレール（2026-12-22）：MF のタイヤでは MF 5.2 の形（荷重に比例、すべり角で減る。vdyn と同じ）。v.satMode＝'old' または簡略タイヤでは従来の tp×(1−使用率)
+    P.trl[i] = P.mf && v.satMode !== 'old' ? (fz > 1 ? mfTrail(v.tp / 1000, fz, P.Fz0[i], P.al[i], P.muRd ?? 1) : 0) : v.tp / 1000 * Math.max(0, 1 - P.use[i]);
+    const Msat = -P.trl[i] * fy;
     P.kap[i] = kap;
     // ABS・トラクションコントロール（回生トルクもスリップで弱める）
     // ABS（2026-12-10、A3）：すべり率を目標 −0.10 付近に保つ連続制御。低速でも効くよう、判定用のすべり率は分母の下限 0.5 m/s で計算
@@ -325,7 +328,7 @@ export function step(P, dt, o, env) {
     const pb = Tb[i] * P.abs[i] * Math.abs(P.w[i]); Pfric += pb; bq[i < 2 ? 0 : 1] += pb; P.ps[i] = Math.abs(fx * (P.w[i] * R - vxw)) + Math.abs(fy * vyw); P.w[i] = wn; P.spin[i] += wn * dt;
     const Fx = fx * c - fy * s, Fy = fx * s + fy * c; SFx += Fx; SFy += Fy; Mz += P.xw[i] * Fy - P.yw[i] * Fx + Msat; Fya[i < 2 ? 0 : 1] += Fy;
   }
-  P.Mk = 0; for (let i = 0; i < 2; i++) P.Mk += -(v.tp / 1000 * Math.max(0, 1 - P.use[i]) + v.mt / 1000) * P.fyw[i] - P.sg[i] * v.ko / 1000 * P.fxw[i];
+  P.Mk = 0; for (let i = 0; i < 2; i++) P.Mk += -(P.trl[i] + v.mt / 1000) * P.fyw[i] - P.sg[i] * v.ko / 1000 * P.fxw[i];
   P.Fy = Fya;
   { let t0 = 0, t1 = 0; for (let i = 0; i < 4; i++) { t0 += Tb[i]; t1 += Tb[i] * P.abs[i]; } P.bEff = t0 > 1 ? t1 / t0 : 1; }   // 2026-12-17：ABS が捨てずに残ったブレーキの割合（運転手の踏み増し用。物理には効かない）
   // 平面運動（勾配：重力の坂方向の成分。荷重移動はタイヤの前後力から出る）
@@ -338,6 +341,9 @@ export function step(P, dt, o, env) {
   // ばね上（上下・前後別ロール・ピッチ）とばね下
   const mF = P.ms * P.pf, mR = P.ms - mF, Mtw = P.ktw * (P.pF - P.pR) + P.ctw * (P.pFd - P.pRd); P.Mtw = Mtw;
   let Fsum = 0, MxF = mF * P.hpF * (P.ay + G * P.pF) - Mtw, MxR = mR * P.hpR * (P.ay + G * P.pR) + Mtw, My = -P.ms * P.ax * P.hs + P.ms * G * P.hs * P.th;
+  // 空気抵抗のピッチ（2026-12-22）：空気抵抗は路面ではなく風圧中心の高さ（v.hcp mm、なければばね上の重心高）にかかるので、一定速でも後ろへ荷重が移る（抗力×高さ÷WB）。
+  //  従来は ax（空気抵抗を含む）だけでピッチを出していて、一定速では 0 だった。vdyn（cp_height）と同じ考え。v.aeroPitch＝'off' で従来
+  if (v.aeroPitch !== 'off') My -= P.Faero * (v.hcp != null ? m2(v.hcp) : P.hs);
   // ダウンフォース：0.6×ClA×u²（ρ/2≈0.6）を前後の車軸位置に clF：1−clF で分け、ばね上を下へ押す（ばね・タイヤを通って輪荷重が増える）
   const [ClAe, clFe] = aeroCl(P), Fdn = P.qh * ClAe * ua * ua, FdF = Fdn * clFe, FdR = Fdn - FdF; P.Fdown = Fdn;
   // 勾配と縦の曲率（2026-12-10、A3）：路面に垂直な見かけの重力 gn＝G·cosθ＋u²·κv（谷で重く、峠の頂上で軽い）。静的なつり合いからの差 dG を上下に加える

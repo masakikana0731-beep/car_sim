@@ -29,13 +29,17 @@ const kya = Fz => 21 * 4000 * Math.sin(2 * Math.atan(Fz / (1.8 * 4000)));
 const FzF = 1270 * .53 / 2 * 9.81, FzR = 1270 * .47 / 2 * 9.81, Cf = Math.round(kya(FzF)), Cr = Math.round(kya(FzR));
 const cases = [
   ['evsim GR86（そのまま）', {}],
-  ['① 操舵系のねじれ・横力コンプライアンスをなくす', { Ks: 1e9, csF: 0, csR: 0, tp: 0, mt: 0 }],
+  ['① 操舵系のねじれ・横力コンプライアンスをなくす（2026-12-22：tp は残す。tp は車体のヨーにかかるタイヤのセルフアライニングトルクでもあり、vdyn にもある）', { Ks: 1e9, csF: 0, csR: 0 }],
   [`② コーナリングスティフネスを MF の値に（前 ${Cf}・後 ${Cr} N/rad）`, { Cf, Cr }],
-  ['①＋②', { Ks: 1e9, csF: 0, csR: 0, tp: 0, mt: 0, Cf, Cr }],
+  ['①＋②', { Ks: 1e9, csF: 0, csR: 0, Cf, Cr }],
   ['③ タイヤを vdyn と同じ .tir そのまま（MF 5.2、2026-12-09 追加）', { tir: TIR_REP }],
-  ['①＋③', { Ks: 1e9, csF: 0, csR: 0, tp: 0, mt: 0, tir: TIR_REP }],
+  ['①＋③', { Ks: 1e9, csF: 0, csR: 0, tir: TIR_REP }],
   ['④ ロールセンター高を vdyn と同じ前 50・後 100 mm に', { rchF: 50, rchR: 100 }],
-  ['①＋③＋④', { Ks: 1e9, csF: 0, csR: 0, tp: 0, mt: 0, tir: TIR_REP, rchF: 50, rchR: 100 }],
+  ['①＋③＋④', { Ks: 1e9, csF: 0, csR: 0, tir: TIR_REP, rchF: 50, rchR: 100 }],
+  ['（旧①）＋③＋④：tp も 0（2026-12-16 までの切り分け。タイヤのアライニングトルクまで消していた）', { Ks: 1e9, csF: 0, csR: 0, tp: 0, mt: 0, tir: TIR_REP, rchF: 50, rchR: 100 }],
+  ['①＋③＋④＋⑤ トレールを vdyn の静的荷重の値 26 mm（.tir の QDZ1×R0×Fz/FNOMIN）に', { Ks: 1e9, csF: 0, csR: 0, tp: 26, tir: TIR_REP, rchF: 50, rchR: 100 }],
+  ['①＋③＋④＋⑤＋⑥ 空気抵抗のピッチなし（aeroPitch off、2026-12-22 以前）', { Ks: 1e9, csF: 0, csR: 0, tp: 26, tir: TIR_REP, rchF: 50, rchR: 100, aeroPitch: 'off' }],
+  ['①＋③＋④＋⑤＋⑦ スタビを旧換算 368 N·m/°（2026-12-22 以前）', { Ks: 1e9, csF: 0, csR: 0, tp: 26, tir: TIR_REP, rchF: 50, rchR: 100, arb: 368 }],
 ];
 const out = cases.map(([n, m]) => ({ n, ...ramp(m), yawStep: stepYaw(m) }));
 for (const o of out) console.log(`${o.n}: US ${o.US.toFixed(2)} °/G・ロール ${o.roll.toFixed(2)} °/G・ステップの定常ヨーレート ${o.yawStep.toFixed(1)} °/s`);

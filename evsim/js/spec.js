@@ -16,10 +16,12 @@ export const DEF_VEH = { ...DEF0, pt: 'ev', drv: 'auto', vmax: 180, rgG: 0.12, r
 const sedanProf = P0.pre.prof;
 // GR86（RZ・6MT）：車重1270kg、WB 2575mm、173kW/250N·m、ギア比、最終減速比4.100、215/40R18 は公表値。
 // それ以外（重心高・慣性・ばね・スタビ・K&C・タイヤ）は推定（research/data/gr86_estimated.json の値を換算）。
+//  2026-12-22：スタビ arb を 368→735 N·m/° に直した。vdyn のスタビは左右のたわみの差に効くホイールレート（前 12000・後 6000 N/m）で、
+//  ロール剛性は k·T²（ばねの k·T²/2 ではない）。従来は半分に換算していた。hcp：風圧中心の高さ 500 mm（vdyn の cp_height、推定）
 const GR86 = {
   n: 'トヨタ GR86（推定値を含む）', paint: 0xb3202a,
   veh: { L: 2575, T: 1535, fo: 845, OL: 4265, Wd: 1775, Ht: 1310, gc: 130, tr: 315, tw: 215, steer: 36, jnc: 45, reb: 85,
-    kf: 34, kr: 37.8, arb: 368, arbF: .66, rch: 75, mu: 39, Cf: 75000, Cr: 80000, fr: 1.15, m0: 1270, x0: 1210, h0: 460, Iz0: 1950,
+    kf: 34, kr: 37.8, arb: 735, arbF: .66, hcp: 500, rch: 75, mu: 39, Cf: 75000, Cr: 80000, fr: 1.15, m0: 1270, x0: 1210, h0: 460, Iz0: 1950,
     zeta: .3, kt: 250, ko: 50, sig: .45, pF: 0, tqF: 0, pR: 173, tqR: 0, bF: .72, CdA: .6, It: 1.1,
     cam0F: -1, cam0R: -1.5, cgF: -1.5, cgR: -3, toeF: 0, toeR: .11, bsF: 0, bsR: 0, csF: .12, csR: .05, Ks: 1000, tp: 35, mt: 20,
     adF: .15, adR: .25, Ktw: 25000, gcReq: 110, tireClr: 20, crF: 380, crR: 280, crS: 130, cx1: 700, cx2: 2400, cz1: 250, cz2: 1230, cw: 1400,
