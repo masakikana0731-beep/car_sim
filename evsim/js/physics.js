@@ -144,6 +144,17 @@ function powertrain(P, o, Td, Fbrake) {
         //  上げる回転＝1800＋3000×開度、下げる回転＝1100＋1500×開度［推定：一般的なAT・ふだんのMT操作の目安］。v.shift＝'sport' で従来
         const up = 1800 + 3000 * o.thr, dn = 1100 + 1500 * o.thr;
         if (g < n && rpmOf(g) > up && rpmOf(g + 1) > dn + 200) g++; else if (g > 1 && rpmOf(g) < dn) g--;
+        // 2026-12-17：ふだんの運転の急な上り（暗峠）で、MT が 1↔2 速を数 m ごとに上げ下げしていた（ヴィッツ 1周 420 回、N-VAN 174 回、GR86 148 回）。
+        //  上げるとトルクが切れる間に坂で速さが落ち、運転手が踏み増して下げる回転（開度で上がる）を下回り、すぐ下げていた。上の全開の変速の (1)(3) と同じ考えを入れる：
+        //  (1) 上げた後、切れる間に落ちた速さで、坂と抵抗に勝つのに要る開度での下げる回転より 200 rpm 上にいられるときだけ上げる（勝てないなら今のギアのまま）
+        //  (3) 上げてから upHold（1.0 秒）は下げない。ただし 1100 rpm（開度 0 の下げる回転）を下回ったら下げる。v.ecoHill＝'off' で従来
+        if (v.ecoHill !== 'off' && g !== P.gear) {
+          const Rres = P.m * G * (P.sinG || 0) + (P.Faero || 0) + (P.Froll || 0), kdThr = P.cyc ? (P.tmK ? Math.max(v.kickThr ?? .9, v.wotThr ?? .6) : (v.wotThr ?? .6)) : .6;
+          if (g > P.gear && P.u > 1 && Rres > 0) {
+            const tc = P.tmK ? P.tmK.tSh : (ice.tCut ?? .25), u1 = Math.max(.5, P.u - Rres / P.m * tc), r1 = rpmOf(g) * u1 / P.u;
+            const Fmax = engineTorque(ice, Math.max(r1, ice.idle)) * ice.gears[g - 1] * ice.final * ice.eta * (P.iceDer ?? 1) / R, need = Rres / Math.max(Fmax, 1);
+            if (need > .8 * kdThr || r1 < 1100 + 1500 * need + 200) g = P.gear; }
+          else if (g < P.gear && (P.upHold || 0) > 0 && rpmOf(P.gear) > 1100) g = P.gear; }
         while (g > 1 && rpmOf(g) < 1000) g--; if (rpmOf(g) > ice.redline - 300 && g < n) g++; }
       else if ((v.dsBrk ?? 'on') !== 'off' && o.brk > .05 && !P.tmK) {   // 2026-12-14（おまかせ A4）：ブレーキ中に1段ずつシフトダウン（ヒール＆トゥで回転を合わせる想定）。下のギアの回転が レブ−v.dsMargin（既定 1000 rpm）より低いときだけ。MT・シーケンシャルだけ。2026-12-14 ユーザーの指示で既定オン（v.dsBrk＝'off' で従来の「頂点で一気に落とす」）
         if (g > 1 && rpmOf(g - 1) < ice.redline - (v.dsMargin ?? 1000)) { g--; P.dsN = (P.dsN || 0) + 1; } }
@@ -307,12 +318,16 @@ export function step(P, dt, o, env) {
     if (v.tcsMode === 'old') { if (kap > .15 && td > 0) { td *= .35; P.tcsNow = true; } }
     else if (td > 0) { P.tcs[i] = Math.min(1, Math.max(.05, P.tcs[i] + dt * 120 * (.10 - kap) * (kap > .10 ? 4 : 1))); td *= P.tcs[i]; if (P.tcs[i] < .98) P.tcsNow = true; } else P.tcs[i] = 1; if (td < 0) td *= P.abs[i]; if (P.abs[i] < 1) P.absNow = true;
     // 車輪回転（線形陰解法）
-    const It = P.Itw[i]; let wn = P.w[i] + dt * (td - fx * R) / It / (1 + dt * R * R * Ck / (It * den)); const bd = Tb[i] * P.abs[i] / It * dt; wn = wn > bd ? wn - bd : 0;
+    const It = P.Itw[i], Dimp = 1 + dt * R * R * Ck / (It * den); let wn = P.w[i] + dt * (td - fx * R) / It / Dimp;
+    // 2026-12-16：摩擦ブレーキのトルクも駆動トルクと同じく陰解法の係数 Dimp で割る。従来は割らずに引いていたため、タイヤが受け止める制動力が
+    //  ブレーキの指令の Dimp 倍（0.5 ms 刻みで約 1.3〜2 倍、低速ほど大きい）になっていた（0.4G の踏みで 0.58G、0.7G で 0.9G）。v.brkImp＝'old' で従来
+    const bd = Tb[i] * P.abs[i] / It * dt / (v.brkImp === 'old' ? 1 : Dimp); wn = wn > bd ? wn - bd : 0;
     const pb = Tb[i] * P.abs[i] * Math.abs(P.w[i]); Pfric += pb; bq[i < 2 ? 0 : 1] += pb; P.ps[i] = Math.abs(fx * (P.w[i] * R - vxw)) + Math.abs(fy * vyw); P.w[i] = wn; P.spin[i] += wn * dt;
     const Fx = fx * c - fy * s, Fy = fx * s + fy * c; SFx += Fx; SFy += Fy; Mz += P.xw[i] * Fy - P.yw[i] * Fx + Msat; Fya[i < 2 ? 0 : 1] += Fy;
   }
   P.Mk = 0; for (let i = 0; i < 2; i++) P.Mk += -(v.tp / 1000 * Math.max(0, 1 - P.use[i]) + v.mt / 1000) * P.fyw[i] - P.sg[i] * v.ko / 1000 * P.fxw[i];
   P.Fy = Fya;
+  { let t0 = 0, t1 = 0; for (let i = 0; i < 4; i++) { t0 += Tb[i]; t1 += Tb[i] * P.abs[i]; } P.bEff = t0 > 1 ? t1 / t0 : 1; }   // 2026-12-17：ABS が捨てずに残ったブレーキの割合（運転手の踏み増し用。物理には効かない）
   // 平面運動（勾配：重力の坂方向の成分。荷重移動はタイヤの前後力から出る）
   // 走行抵抗：空気（½ρ CdA v²、ρ=1.2）＋転がり抵抗（係数 crr＋crrV·u、なければ0.010。低速では弱める）
   const ua = airU(v, P.u), Faero = P.qh * aeroCdA(P) * ua * ua * Math.sign(ua), Froll = ((v.crr ?? .010) + (v.crrV || 0) * P.u) * P.m * G * Math.min(1, P.u / .5), Fa = Faero + Froll, gx = -G * P.sinG; P.Faero = Faero; P.Froll = Froll;   // 内訳はエネルギーの集計用（2026-12-11）   // crrV：速度に比例する分（per m/s、米EPAの走行抵抗の B 項。2026-12-09 追加）

@@ -80,20 +80,41 @@ export function tmAxle(P, o, wD, vfade, rgLift) {
   const cutF = P.cut > 0 ? K.cutK : 1;
   if (!K.tc) {   // DCT：MT と同じ直結。変速中は cutK だけ残す
     const rpm = Math.max(nt, ice.idle); P.rpm = rpm; P.tmLock = true;
-    if (o.thr > .02 && nt < ice.redline) { const Te = o.thr * tq(ice, Math.max(nt, P.gear === 1 ? (P.v.launchRpm ?? 2500) : ice.idle)) * der; P.Tcrank = Te * cutF; return Te * cutF * gr * ice.eta * vfade; }
-    P.Tcrank = 0; return o.thr <= .02 && P.u > 2 && rpm > ice.idle * 1.2 ? rgLift : 0;
+    if (o.thr > .02 && nt < ice.redline) { const Te = o.thr * tq(ice, Math.max(nt, P.gear === 1 ? (P.v.launchRpm ?? 2500) : ice.idle)) * der; P.Tcrank = P.Tin = Te * cutF; return Te * cutF * gr * ice.eta * vfade; }
+    P.Tcrank = P.Tin = 0; return o.thr <= .02 && P.u > 2 && rpm > ice.idle * 1.2 ? rgLift : 0;
   }
   // トルコン付き：ロックアップの条件［推定：gear ≧ lockGear かつタービン回転 ≧ lockRpm。全開で2速以下の低回転（<0.45×レッドライン）はロックしない］
   const lock = P.gear >= K.lockGear && nt >= K.lockRpm && !(o.thr > .85 && P.gear <= 2 && nt < .45 * ice.redline);
   P.tmLock = lock;
   if (lock) {
-    const rpm = Math.max(nt, ice.idle); P.rpm = rpm;
-    if (o.thr > .02 && nt < ice.redline) { const Te = o.thr * tq(ice, rpm) * der; P.Tcrank = Te * cutF; return Te * cutF * gr * ice.eta * vfade; }
-    P.Tcrank = 0; return o.thr <= .02 && P.u > 2 && rpm > ice.idle * 1.2 ? rgLift : 0;
+    const rpm = Math.max(nt, ice.idle); P.rpm = rpm; P.tcWe = rpm * Math.PI / 30;
+    if (o.thr > .02 && nt < ice.redline) { const Te = o.thr * tq(ice, rpm) * der; P.Tcrank = P.Tin = Te * cutF; return Te * cutF * gr * ice.eta * vfade; }
+    P.Tcrank = P.Tin = 0; return o.thr <= .02 && P.u > 2 && rpm > ice.idle * 1.2 ? rgLift : 0;
   }
-  const s = tcSolve(ice, o.thr, Math.max(nt, 0)); P.rpm = s.ne; P.Tcrank = s.Te * cutF * der; P.tcLoss = s.loss * cutF;
+  if (P.v.tcDyn !== 'off' && o.thr > .02) {   // 2026-12-16：エンジンの慣性を数える（下の tcDyn）。'off' で従来の釣り合い
+    const s = tcDyn(P, ice, o.thr, Math.max(nt, 0), der); P.rpm = s.ne; P.Tcrank = s.Te * cutF; P.tcLoss = s.loss * cutF; P.Tin = s.Tt * cutF;
+    return s.Tt * cutF * gr * ice.eta * vfade;
+  }
+  const s = tcSolve(ice, o.thr, Math.max(nt, 0)); P.rpm = s.ne; P.Tcrank = s.Te * cutF * der; P.tcLoss = s.loss * cutF; P.Tin = s.coast ? 0 : s.Tt * cutF * der;
+  P.tcWe = s.ne * Math.PI / 30;
   if (s.coast) return o.thr <= .02 && P.u > 2 ? rgLift * .3 : 0;   // 滑っているトルコンではエンジンブレーキが弱い［推定 3割］
   return s.Tt * cutF * der * gr * ice.eta * vfade;
+}
+// 2026-12-16：トルコンが滑っている間のエンジンの回転を、慣性の式で 1 刻みずつ進める（v.tcDyn、既定 'on'）。
+//  Je·dωe/dt ＝ 開度×Te(ne)×der − ポンプのトルク Tp(ne, SR)。タービンには TR×Tp が出る。
+//  従来（'off'）は毎刻み釣り合い（Te＝Tp）を解いていたので、エンジンの回転を上げるトルク（Je·dωe/dt）がどこからも引かれず、
+//  physics.js の wheelInertia も滑っている間はエンジンの慣性を車輪に足さないため、エンジンの慣性が加速にまったく効いていなかった。
+//  GR86 の1速なら Je 0.15×(3.538×3.909)² ≈ 29 kg·m²＝車輪で約300 kg 分。これが AT の 0-100 km/h が MT より速く出ていた主な原因。
+//  刻み 0.5 ms（run.js の DT、physics.js の P.cut と同じ前提）。時定数は Je÷(dTp/dωe) ≈ 10〜100 ms なので陽的に進めて安定。
+function tcDyn(P, ice, thr, nt, der) {
+  const K0 = tcK0(ice), Je = P.v.Je ?? .15, h = 5e-4, idle = ice.idle, w30 = Math.PI / 30;
+  let we = P.tcWe;
+  if (!(we > 0)) we = tcSolve(ice, thr, nt).ne * w30;   // 走り出し：釣り合いの回転から
+  const ne = we / w30, sr = Math.min(nt / ne, .9999);
+  const Te = ne < ice.redline ? thr * tq(ice, Math.max(ne, idle)) * der : 0;   // レッドラインで燃料カット
+  const Tp = (ne / tcKof(K0, sr)) ** 2, Tt = tcTR(sr) * Tp;
+  P.tcWe = Math.max(idle * .9 * w30, we + (Te - Tp) / Je * h);
+  return { ne, Te, Tt, loss: Math.max(0, Tp * ne - Tt * nt) * w30 };
 }
 // CVT の変速比の決め方（2026-12-12）：目標のエンジン回転に一番近い段（細かい段）を選ぶ。全開はトルク×回転が最大の回転、それ以外は開度に応じた回転
 //  目標＝全開（開度 > v.wotThr 既定 0.6）：最高出力の回転、ふだん（燃費寄り）：1300＋(最高出力の回転−1300)×開度^1.5、

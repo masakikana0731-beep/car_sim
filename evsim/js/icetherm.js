@@ -135,8 +135,10 @@ export function iceThermStep(P, dt) {
   if (rw > ice.redline) D.overT += dt;
   const revIn = Math.max(rw, 0) / 60 * dt;
   if (Tc > 0 && P.cut <= 0) {
-    const x = Tc / Tmax; D.root[g - 1] += revIn * x ** H.kRoot; D.flank[g - 1] += revIn * x ** H.kFlank;
-    const xf = Tc * ice.gears[g - 1] / (Tmax * ice.gears[0]); D.fd += revIn / ice.gears[g - 1] * xf ** H.kRoot;
+    // 歯車・ベルトが受けるのは変速機の入力のトルク（2026-12-16）：トルコンが滑っている間はタービンのトルク（TR 倍、P.Tin）。
+    //  従来はエンジンのトルク（P.Tcrank）で数えていて、トルコンの増幅が歯車の負担に入っていなかった。v.gearTq＝'crank' で従来
+    const Tg = v.gearTq === 'crank' ? Tc : (P.Tin ?? Tc), x = Tg / Tmax; D.root[g - 1] += revIn * x ** H.kRoot; D.flank[g - 1] += revIn * x ** H.kFlank;
+    const xf = Tg * ice.gears[g - 1] / (Tmax * ice.gears[0]); D.fd += revIn / ice.gears[g - 1] * xf ** H.kRoot;
     if (ice.cvtRange) D.belt += revIn * x ** 8;
     const lugN = Math.max(1.5 * ice.idle, .28 * ice.redline);
     if (rpm < lugN && x > .6) { D.lugT += dt; D.lug += dt * x * (.5 * ice.redline / Math.max(rpm, ice.idle)); }

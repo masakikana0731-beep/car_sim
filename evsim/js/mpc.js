@@ -4,7 +4,12 @@
 //  計算は 20 ms ごと。速度は今の速度から計画の加速度で変わるとして予測する。cl＝0 で改良前（一定舵角の候補＝開ループ）
 import { G } from './mass.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-export const MPC_CFG = { ke: 3, kh: 4, kd: 50, h0: .7, h1: .025, muK: 1, tauD: .1, tdD: 1, dist: 1, tOff: 1.5, cl: 1 };   // muK・tauD・tdD・dist：下の「予測の補正」
+export const MPC_CFG = { ke: 3, kh: 4, kd: 50, h0: .7, h1: .005, muK: 1, tauD: .1, tdD: 1, dist: 1, tOff: 1.5, cl: 1, edge: 'line', eg: 0, accC: 60, h1o: .025 };   // muK・tauD・tdD・dist：下の「予測の補正」
+// 2026-12-15：h1 .025→.005（予測の長さ 0.7＋0.025·u 秒 → 0.7＋0.005·u 秒。250 km/h で 2 秒 → 1.05 秒）。予測が長いと、簡易モデルの予測のずれ
+//  （とくにコーナーの入口）を「曲がりきれない」と見て、ターンインの 30〜80 m 前から車をコース中央へ寄せていた（F2004 鈴鹿で最大 3 m、GT3 鈴鹿 2.8 m、ふつうの車 0.1〜0.6 m）。
+//  edge：道からはみ出しの罰を始める位置。'line'＝道幅＋縁石（T.kerb）−半幅−eg（ライン［track.js の lineFor］と同じ道幅の見方）、'old'＝道幅−半幅−0.2（縁石を見ない。ラインが縁石まで使うので、ラインに乗るだけで罰が出て内へ押していた）。
+//  h1o：開いた道（暗峠）の h1。狭い峠道は長く見たほうが速い（.005 にすると全開が全車 0.5〜1.2 秒遅くなった）ので従来の .025 のまま。道からはみ出しの罰の位置も峠道は従来のまま。
+//  accC：予測の中の加減速の上限 m/s²（従来 15）。h1＝.025・edge＝'old'・accC＝15（＋run.js の DRV.ppFF＝0）で従来
 export function createMPC(P, S, T, path, prof, wrap) {
   const v = S.veh, d = P.d, L = P.L, a = P.a, b = P.b, m = P.m, Iz = P.Iz;
   const Wf = m * G * b / L, Wr = m * G * a / L, Cr2 = 2 * v.Cr, Cf2 = Wf / Math.max(d.KusRad + Wr / Cr2, 1e-4);   // 前の等価コーナリングスティフネスは US勾配（K&C込み）に合わせる
@@ -30,14 +35,14 @@ export function createMPC(P, S, T, path, prof, wrap) {
       // 狙いの舵角：閉ループ（予測の中でもピュアパシュートで追う）＋候補のずらし dc（tOff 秒で弱まる）。開ループ（一定舵角）だと 2 秒先で必ず発散し、選び方がゆがむ
       let dt0 = dc;
       if (cl) { const jL = wrap(hi + Math.round(cl.Ld / ds)), ddx = path.X[jL] - x, ddy = path.Y[jL] - y, cc = Math.cos(psi), sn = Math.sin(psi), xv = ddx * cc + ddy * sn, yv = -ddx * sn + ddy * cc;
-        const kap = 2 * Math.sin(Math.atan2(yv, xv)) / Math.hypot(xv, yv);
+        const kap = cl.kapF ? cl.kapF(x, y, psi, wrap(hi), jL, u) : 2 * Math.sin(Math.atan2(yv, xv)) / Math.hypot(xv, yv);   // 2026-12-15：運転と同じ追従の式（run.js の ppKap）
         dt0 = Math.atan(L * kap) + cl.kff * u * u * kap - cl.kd * clamp((u - 15) / 15, 0, 1) * (r - u * kap) * L / u + dc * Math.exp(-(k * dt) / CFG.tOff); }
       de += clamp(dt0 - de, -sr * dt, sr * dt);
       const [dvy, dr] = deriv(vy, r, de, u, mu), fk = dk ** k;
       vy += (dvy + M.dA * fk) * dt; r += (dr + M.dR * fk) * dt;
       psi += r * dt; x += (u * Math.cos(psi) - vy * Math.sin(psi)) * dt; y += (u * Math.sin(psi) + vy * Math.cos(psi)) * dt;
       // 速度は計画どおり変わるとみなす
-      const ip = wrap(hi); u = Math.max(1, u + clamp(prof.Acc[ip], -15, 15) * dt);
+      const ip = wrap(hi); u = Math.max(1, u + clamp(prof.Acc[ip], -CFG.accC, CFG.accC) * dt);   // 2026-12-15：accC 15→60 m/s²。15（1.5G）で切っていたため、F2004（ブレーキ 4G 超）は予測の中でコーナーに速すぎる速さで入って曲がりきれず、それを避けようとターンインの 80 m ほど前から車を 3 m ほど内側へ寄せていた。accC＝15 で従来
       // ライン上の最寄り点（前の点から前向きに探す）
       for (let s = 0; s < 6; s++) { const j = wrap(hi + 1), dj = (path.X[j] - x) ** 2 + (path.Y[j] - y) ** 2, d0 = (path.X[ip] - x) ** 2 + (path.Y[ip] - y) ** 2; if (dj < d0) hi = j; else break; }
       const ip2 = wrap(hi), j2 = wrap(hi + 1), tx = path.X[j2] - path.X[ip2], ty = path.Y[j2] - path.Y[ip2], tl = Math.hypot(tx, ty) || 1;
@@ -46,7 +51,7 @@ export function createMPC(P, S, T, path, prof, wrap) {
       J += (CFG.ke * e * e * (.5 + w) + CFG.kh * eh * eh) * dt;
       // 道からのはみ出し（中心線からの距離で判定。T と path の点の数が同じ前提）
       const ti = Math.min(ip2, T.N - 1), off = Math.abs((x - T.X[ti]) * T.NX[ti] + (y - T.Y[ti]) * T.NY[ti]), hw = T.HWa ? T.HWa[ti] : 6;
-      const lim = hw - half - .2; if (off > lim) J += 200 * (off - lim) ** 2 * dt;   // 車体の端が道の端の 0.2 m 手前を越えたら大きく罰する
+      const lim = CFG.edge === 'old' || T.open ? hw - half - .2 : hw + (T.kerb ?? 0) - half - CFG.eg; if (off > lim) J += 200 * (off - lim) ** 2 * dt;   // 車体の端が道の端の 0.2 m 手前を越えたら大きく罰する
     }
     M.last = { x, y, psi, vy, r };
     return J + (cl ? 0 : CFG.kd * (dc - M.delta) ** 2);
@@ -56,7 +61,7 @@ export function createMPC(P, S, T, path, prof, wrap) {
   M.steer = (dt, dRef, i0, opt = {}) => {
     M.t -= dt; if (M.t > 0) return M.delta;
     const el = .02 - M.t; M.t = .02;
-    const u0 = Math.max(P.u, 1), h = clamp(CFG.h0 + CFG.h1 * u0, .5, 2), mu = (v.fr || 1) * (opt.mu ?? .95) * (P.muRd ?? 1) * CFG.muK;
+    const u0 = Math.max(P.u, 1), h = clamp(CFG.h0 + (T.open ? CFG.h1o : CFG.h1) * u0, .5, 2), mu = (v.fr || 1) * (opt.mu ?? .95) * (P.muRd ?? 1) * CFG.muK;
     // 外乱推定：横は今の状態で、ヨーは前回の状態からの変化で比べる
     if (CFG.dist && P.u > 3) {
       const al = el / (CFG.tauD + el), [dvy] = deriv(P.vv, P.r, P.delta, P.u, mu); M.dA += al * (P.ay - P.u * P.r - dvy - M.dA);

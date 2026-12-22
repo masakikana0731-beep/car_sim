@@ -1,0 +1,1 @@
+{"file":"/home/user/t5/G2.csv","format":"tab5log/1","truth":{"veh.fr*":1.05,"planMul":[0.8438,0.8721,0.8325,0.8591]},"laps":[121.024,120.016,121.453,120.469],"gpsHz":10,"imuHz":100,"rows":61841}

@@ -155,9 +155,26 @@ export function speedProfile(T, path, S, d, opt = {}) {
   }
   if (opt.v0At != null) V[opt.v0At] = .5;
   const nx = i => T.open ? Math.min(i + 1, N - 1) : (i + 1) % N;
+  // 2026-12-17 夕：コーナーの入口では、曲がりがきつくなっていくぶん車の向きを変える速さ（ヨーレート r＝u·κ）を上げる力が要る：r の増え方 ṙ＝u²·dκ/ds − κ·（減速）。
+  //  この力（Iz·ṙ）は前輪の横力でまかなうので、前輪には横G に Iz·ṙ／(m·b) を足した分の横の力が要る（b：重心から後軸まで）。g-g-v（準静的）はこれを入れておらず、
+  //  ブレーキしながら曲がり込むところで計画の減速が少し大きすぎた（Model 3 AWD が岡山 2350 m 付近で計画どおりに入ると、横G が 5% ほど足りず外へ 1.4 m ふくらんで減速。
+  //  ほかの車は計画より 3〜6 km/h 遅く入っていたので表に出ていなかった）。後ろ向き計算（ブレーキ側）だけ、ṙ＞0 のときに「横G＋Iz·ṙ／(m·b)」で減速の上限を引く。
+  //  近似：線図全体をこの横G で引くので、後輪が楽になる分は入れていない（少しだけ控えめ）。コーナーの出口（加速側）は 12-22 に下で入れた。veh.planYaw＝'off' で従来
+  const yawI = v.planYaw === 'off' || !d.Iz ? 0 : d.Iz / (m * (v.L / 1000) * (d.front / 100));
+  const Kd = i => { const w = j => T.open ? clamp(j, 0, N - 1) : (j + N) % N, a = w(i - 2), b = w(i + 2); let s = 0; for (let j = i - 2; j < i + 2; j++) s += dsl[w(j)]; return (Math.abs(K[b]) - Math.abs(K[a])) / Math.max(s, 1e-3); };
+  // 2026-12-22：コーナーの出口側も（ユーザーの指示）。出口では曲がりがゆるんでいくぶんヨーレートを下げる（ṙ＜0）ので、その力は後輪の横力でまかなう：
+  //  後輪には横G に Iz·|ṙ|／(m·a) を足した分の横の力が要る（a：重心から前軸まで）。前向き計算（加速側）で、ṙ＝u²·dκ/ds＋κ·（加速）が負で後輪が駆動輪のとき、
+  //  逆に曲がりがきつくなりながら加速して（ṙ＞0）前輪が駆動輪のときは前輪の分を足し、その横G で加速の上限を引く。前輪駆動の出口のように駆動しない側が受け持つときは変えない
+  //  （駆動輪は楽になるが、その分は入れていない）。岡山の出口では後輪の横の力が平均約2%増える。ただし出口で加速が計画に届かない主な理由は、後輪を使い切ったときに
+  //  運転手がアクセルを絞る（DRV.useT・useK）ほうで、この分では加速の不足はほとんど縮まらない。veh.planYaw＝'entry' で入口だけ（12-17 夕の状態）、'off' で従来
+  const yawR = v.planYaw === 'off' || v.planYaw === 'entry' || !d.Iz ? 0 : d.Iz / (m * (v.L / 1000) * (1 - d.front / 100));
+  const yawF = yawR > 0 ? yawI : 0;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); const ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + roadLoad(v, vn, m) / m + G * gs(i)); V[i] = Math.min(V[i], Math.sqrt(vn * vn + 2 * ab * dsl[i])); }
+    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); let ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + roadLoad(v, vn, m) / m + G * gs(i)); if (gg && yawI > 0) { const rd = vn * vn * Kd(i) - Math.abs(K[i]) * ab; if (rd > 0) ab = Math.min(ab, Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, (ay + rd * yawI) / lm / mi) + G * gs(i))); }
+      V[i] = Math.min(V[i], Math.sqrt(vn * vn + 2 * ab * dsl[i])); }
     for (let i = 0; i < N; i++) { if (T.open && i === N - 1) continue; const u = V[i], j = nx(i), mi = mu(i), ay = u * u * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(u) * mi)); let ae = (gg ? Math.max(.2, mi * gg.axMax(u, ay / lm / mi)) : Math.max(.2, (Math.min(aeMax(u), traction * mi * dn(u)) - .6 * v.CdA * u * u / m) * Math.sqrt(1 - use * use))) - G * gs(i); if (pace) ae = Math.min(pace.acc, ae);
+      if (gg && yawR > 0) { const rd = u * u * Kd(i) + Math.abs(K[i]) * Math.max(0, ae), ye = rd < 0 && drv[1] ? -rd * yawR : rd > 0 && drv[0] ? rd * yawF : 0;
+        if (ye > 0) ae = Math.min(ae, Math.max(.2, mi * gg.axMax(u, (ay + ye) / lm / mi)) - G * gs(i)); }
       // 2026-12-10：全開加速は駆動系の回転の重さの分だけ遅く（出力で決まるとき。v.planDrv＝'off' で従来）。
       //  変速のトルク切れも計画に入れてみたが、計画の変速位置が実際とずれてアクセルを戻してしまい、GR86 が約3秒遅くなったので入れていない
       if (!pace && v.planDrv !== 'off' && ae > 0) {
