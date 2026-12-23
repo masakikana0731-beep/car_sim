@@ -45,6 +45,8 @@ export function createLook({ renderer, scene, sun, fills, view, ovl, onLevel, is
     renderer.setRenderTarget(null); finish(rtA, glow); renderer.autoClear = ac;
   }
   function render(cam) { if (!(L().bloom && isSim())) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; } targets(); renderer.setRenderTarget(rtS); renderer.render(scene, cam); renderer.setRenderTarget(null); finish(rtS, true); }
+  /** 描くための部品（シェーダー）を、画面を止めずに先に用意する */
+  async function compile(cam) { if (!renderer.compileAsync) return; const rt = renderer.getRenderTarget(); let p; if (L().bloom && isSim()) { targets(); renderer.setRenderTarget(rtS); } else renderer.setRenderTarget(null); try { p = renderer.compileAsync(scene, cam); } finally { renderer.setRenderTarget(rt); } await Promise.race([p, new Promise(r => setTimeout(r, 20000))]).catch(() => { }); }
   function freeTargets() { rtS?.dispose(); rtA?.dispose(); bloom?.dispose(); rtS = rtA = bloom = null; }
 
   function apply(first) {
@@ -71,5 +73,5 @@ export function createLook({ renderer, scene, sun, fills, view, ovl, onLevel, is
   function tick(now) { if (!isSim() || document.hidden) { n = 0; t0 = now; slow = 0; return; } n++; if (now - t0 < 1000) return; if (now - t0 > 3000) { n = 0; t0 = now; return; } const fps = n * 1000 / (now - t0); tag.textContent = `${fps.toFixed(0)} fps・${L().n}`; n = 0; t0 = now;
     slow = fps < 26 ? slow + 1 : 0; if (cfg.q === 'auto' && !forced && slow >= 4 && auto !== 'light') { auto = ORDER[ORDER.indexOf(auto) - 1]; slow = 0; apply(); } }
   apply(true);
-  return { level, get L() { return L(); }, frame, render, blend, tick, freeTargets, force: q => { forced = q; apply(); } };
+  return { level, get L() { return L(); }, frame, render, compile, blend, tick, freeTargets, force: q => { forced = q; apply(); } };
 }

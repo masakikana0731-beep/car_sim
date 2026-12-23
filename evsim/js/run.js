@@ -258,9 +258,10 @@ function cycleRun(S, cid, o) {
 }
 
 // 走行オブジェクト：tick(dt) でリアルタイムに進め、log に 0.05 秒ごとの記録を残す
+// 気温・風（画面の欄、2026-12-10）：車の設定は変えずに、この走りだけ S.veh に重ねる
+export const withEnv = (S, spec) => spec.airT != null || spec.wind != null ? { ...S, veh: { ...S.veh, ...(spec.airT != null ? { airT: spec.airT } : {}), ...(spec.wind != null ? { wind: spec.wind } : {}) } } : S;
 export function createRun(S, spec) {
-  // 気温・風（画面の欄、2026-12-10）：車の設定は変えずに、この走りだけ S.veh に重ねる
-  if (spec.airT != null || spec.wind != null) S = { ...S, veh: { ...S.veh, ...(spec.airT != null ? { airT: spec.airT } : {}), ...(spec.wind != null ? { wind: spec.wind } : {}) } };
+  S = withEnv(S, spec);
   const R = spec.course ? courseRun(S, spec.course, spec) : spec.cycle ? cycleRun(S, spec.cycle, spec) : maneuverRun(S, spec.man, spec);
   R.S = S; R.nLaps = Math.max(1, spec.laps | 0); R.t = 0; R.log = []; R.nextLog = 0; R.finished = false;
   R.res = { vmax: 0, vmin: Infinity, ay: 0, ax: 0, axMax: 0, beta: 0, roll: 0, pitch: 0, use: 0, minFz: Infinity, abs: false, tcs: false, yaw: 0, tw: 0, Mtw: 0, Mk: 0, dc: 0, lift: false, bot: false, maxJ: -Infinity, minJ: Infinity, offMax: -9, offT: 0, Pmax: 0, Pregen: 0 };

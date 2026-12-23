@@ -77,7 +77,7 @@ export function createMovie(A) {
     const id = ++job; ready = null; $('#mvGo').disabled = true; $('#mvE').textContent = '計算中…'; $('#mvN').textContent = '';
     try {
       await codecs(); A.look.force(QS[cfg.q][2]);
-      if (rewind) placed = false; if (!placed || !A.simOn) { placed = false; say('範囲の始めまで走らせています…'); if (A.simOn) A.stopSim(); A.startSim(); clock = A.simLast; const q = range(), t0 = performance.now(), T0 = A.run.t; let k = 0;
+      if (rewind) placed = false; if (!placed || !A.simOn) { placed = false; say('範囲の始めまで走らせています…'); if (A.simOn) A.stopSim(); const ok = await A.startSim(); if (id !== job) { if (A.simOn) A.stopSim(); return; } if (!ok) throw new Error('準備を中止しました。範囲を選び直すと、もう一度始めます'); clock = A.simLast; const q = range(), t0 = performance.now(), T0 = A.run.t; let k = 0;
         while (!inRange(q) && !A.run.finished) { for (let j = 0; j < 20 && !inRange(q) && !A.run.finished; j++) { A.tick(A.run, .05); if (A.ghost) A.tick(A.ghost, .05); } if (++k % 3 === 0) { say(`範囲の始めまで走らせています…（${fx(A.run.t)}秒ぶん）`); await wait(); if (id !== job) return; } }
         if (A.run.finished) throw new Error('この範囲まで走り切れませんでした'); const ds = A.run.t - T0; if (ds > 2) phys = (performance.now() - t0) / 1000 / ds;
         A.poseMain(); A.poseGhost(); A.setCam(A.camMode); placed = true; }
@@ -111,9 +111,11 @@ export function createMovie(A) {
   const back = () => { $('#mvV').pause(); $('#mvV').hidden = $('#mvSave').hidden = $('#mvBack').hidden = true; cv.hidden = $('#mvGo').hidden = false; el.querySelectorAll('[data-set]').forEach(f => f.disabled = false); prepare(true); };
 
   let sndOn = true;
-  function open() {
+  let opening = false;
+  async function open() {
+    if (opening || A.preparing) return;
     if (A.kind === 'cyc') { A.toast('台上試験は動画にできません。実コースか試験を選んでください'); return; }
-    if (A.simOn) A.stopSim(); busy = true; sndOn = A.snd.on; A.snd.on = false; A.mul(1); ctx = null; A.startSim(); clock = A.simLast; const T = A.run.T;
+    if (A.simOn) A.stopSim(); busy = true; sndOn = A.snd.on; A.snd.on = false; A.mul(1); ctx = null; opening = true; let ok = false; try { ok = await A.startSim(); } finally { opening = false; if (!ok) { busy = false; A.snd.on = sndOn; A.mul(+document.querySelector('#sMul').value); } } if (!ok) return; clock = A.simLast; const T = A.run.T;
     $('#mvR').innerHTML = T ? `<option value="all">${T.open ? 'はじめから終わりまで' : '1周まるごと'}</option>` + T.secs.map((q, i) => `<option value="${i}">区間：${A.esc(q.n)}（${fx(q.s1 - q.s0)} m）</option>`).join('') : '<option value="all">はじめから（最長40秒）</option>'; if (T) $('#mvR').value = String(Math.max(0, T.secs.reduce((b, q, i) => q.s1 - q.s0 > 60 && q.s1 - q.s0 < (T.secs[b].s1 - T.secs[b].s0) ? i : b, 0)));
     $('#mvW').textContent = `車・走り方・視点は、いまの設定を使います（視点：${A.CAMS.find(c => c.k === A.camMode)?.n || ''}）。`;
     el.hidden = false; document.body.style.overflow = 'hidden'; draw(); cv.hidden = $('#mvGo').hidden = false; $('#mvV').hidden = $('#mvSave').hidden = $('#mvBack').hidden = true; el.querySelectorAll('[data-set]').forEach(f => f.disabled = false); $('#mvX').focus(); prepare(true);

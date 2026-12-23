@@ -189,6 +189,14 @@ summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
 </script>
 </head>
 <body>
+<!-- ページを開いたときの読み込み表示。本体の準備ができたら消える -->
+<style>#boot{position:fixed;inset:0;z-index:300;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}#boot b{font-size:18px}#boot p{margin:0;font-size:14px;line-height:1.6;color:var(--mute);max-width:32em;font-variant-numeric:tabular-nums}#boot i{width:28px;height:28px;border-radius:50%;border:3px solid var(--mintInk);border-right-color:transparent;animation:bootS .9s linear infinite}@keyframes bootS{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){#boot i{animation:none}}</style>
+<div id="boot" role="status"><i></i><b>シミュレーターを読み込んでいます</b><p id="bootP"></p></div>
+<script>
+{const t0=performance.now(),p=document.getElementById('bootP'),h=setInterval(()=>{const s=(performance.now()-t0)/1000,n=performance.getEntriesByType('resource').length;p.textContent=`読み込んだファイル ${n} 個・${s.toFixed(0)} 秒経過`+(s>25?'。いつもより時間がかかっています。通信の状態を確かめて、ページを読み直してください。':'')},250);
+window.__boot=()=>{clearInterval(h);document.getElementById('boot')?.remove();window.__boot=null};
+addEventListener('error',e=>{if(!window.__boot)return;clearInterval(h);document.querySelector('#boot i').style.display='none';document.querySelector('#boot b').textContent='読み込みに失敗しました';p.textContent=(e.message||'ファイルを取得できませんでした')+'。ページを読み直してください。'},true)}
+</script>
 <header class="top">
  <div class="brand"><i></i>EVレイアウト×実コース</div>
  <div class="sep"></div>
@@ -305,13 +313,15 @@ import {loadCars,saveCars,addCar,delCar,findCar,exportBundle,importBundle} from 
 import {ack,dcMax,smo} from './js/physics.js';
 import {COURSES,registerCourse,extCourses} from './js/track.js';
 import {parsePhoneLog,phoneToCourse,compareWithSim} from './js/phonelog.js';
-import {createRun,tick,runToEnd,summarize,MANEUVERS,STYLES} from './js/run.js';
+import {createRun,tick,summarize,MANEUVERS,STYLES} from './js/run.js';
 import {CYCLES,batteryKwh} from './js/cycles.js';
 import {createHud} from './js/hud.js';
 import {buildBody,buildWheel} from './js/carbody.js';
 import {createLook} from './js/look.js';
 import {buildScenery,buildPad} from './js/scenery.js';
 import {createMovie} from './js/movie.js';
+import * as prep from './js/prep.js';
+import {createLoading} from './js/loading.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const V3=THREE.Vector3, DEG=Math.PI/180, G=9.81;
@@ -435,7 +445,8 @@ function applyBody(){const solid=bodyMode==='solid';shellG.visible=bodyMode!=='o
  // 走行中の「ソリッド」では、中の部品・判定ゾーン・重心の印を隠す（干渉の判定はそのまま続く）
  // 運転席視点では自分の車を描かない（車体の内側や一部だけが浮いて見えるため）
  const eye=simOn&&camMode==='driver';if(eye)shellG.visible=impG.visible=false;wheelsG.visible=!eye;
- const hide=eye||simOn&&solid&&!imp.obj;compG.visible=!hide;zoneG.visible=!simOn&&!solid&&$('#tZone').checked;cgMark.visible=!hide;cgBase.visible=!hide&&!!baseline;if(simOn)$('#labels').hidden=hide;else $('#labels').hidden=false;
+ // 塗装の表示では「車をつくる」以外でも隠す（低いボンネットから部品が突き抜けて見えていた。2026-12-23）
+ const hide=eye||solid&&!imp.obj&&(simOn||!!document.documentElement.dataset.view&&document.documentElement.dataset.view!=='edit');compG.visible=!hide;zoneG.visible=!simOn&&!solid&&$('#tZone').checked;cgMark.visible=!hide;cgBase.visible=!hide&&!!baseline;$('#labels').hidden=hide;
  impG.traverse(o=>{if(o.isMesh){o.material.opacity=solid?1:imp.op;o.material.transparent=!solid;o.material.depthWrite=solid;o.material.needsUpdate=true}});
  $$('#bodyM button').forEach(b=>b.classList.toggle('on',b.dataset.b===bodyMode))}
 $('#bodyM').onclick=e=>{const b=e.target.closest('button');if(b){bodyMode=b.dataset.b;applyBody()}};
@@ -891,8 +902,8 @@ $('#sBase').onclick=saveBaseline;
 function runSpec(){return simKind==='course'?{course:$('#sCourse').value,esc:$('#sEsc').checked,style:$('#sStyle').value,road:$('#sRoad').value,rough:$('#sRough').value,driver:$('#sDrv').value,laps:Math.max(1,Math.min(10,+$('#sLaps').value||1)),airT:Number.isFinite(+$('#sAirT').value)?+$('#sAirT').value:25,wind:+$('#sWind').value||0}:simKind==='cyc'?{cycle:$('#sCyc').value,kwh:+$('#sKwh').value||0,aux:+$('#sAux').value||0}:{man:$('#sMan').value,amp:+$('#sAmp').value,v:+$('#sV').value,bump:+$('#sBump').value,esc:$('#sEsc2').checked}}
 
 // ---- 実コースの3D（路面・路肩・お手本ライン・コントロールライン） ----
-const courseG=new THREE.Group();courseG.visible=false;scene.add(courseG);let courseOn=null;
-function buildCourse(T,path){disposeG(courseG);courseOn=T.id;
+const courseG=new THREE.Group();courseG.visible=false;scene.add(courseG);
+function buildCourse(T,path){disposeG(courseG);buildCourse.path=path;buildCourse.lv=look.level();
  buildScenery(T,path,courseG,look.L)}
 // 比較する車（半透明の車体）
 const ghostG=new THREE.Group();ghostG.visible=false;scene.add(ghostG);
@@ -1003,14 +1014,26 @@ function camRange(){const d=pcam.position.distanceTo(orbit.target),near=clamp(d*
  const show=simOn&&!!run?.T&&d>60,k=d/60;
  for(const [p,g,R] of[[pinMain,carG,run],[pinGhost,ghostG,ghost]]){p.visible=show&&!!R&&g.visible!==false;if(p.visible){p.scale.setScalar(k);p.position.set(g.position.x,g.position.y+k*1.6,g.position.z)}}}
 
-function startSim(){if(simOn)return;sndInit();tc.detach();const spec=runSpec();
- run=createRun(JSON.parse(JSON.stringify(S)),spec);run.spec=spec;run.d=massProps(S,+$('#sV').value||60);
- const GS=cmpSpec();ghost=GS?createRun(GS,spec):null;if(ghost){ghost.d=massProps(GS);ghost.spec=spec;buildGhost(GS)}ghostG.visible=!!ghost;
+// 走り出すまで：計算（js/prep.js、別スレッド）→ 車の組み立て → コースの景色 → 最初の1枚。進み具合は js/loading.js の窓に出す。
+//  返り値：true＝走り出した、false＝中止した・始められなかった
+const loading=createLoading(()=>prep.cancel());
+const runTitle=(spec,GS)=>`${PRESETS[S.cls]?.s||'この車'}${GS?'と比較車':''}：${specName(spec)}`;
+async function startSim(){if(simOn||prep.busy())return false;sndInit();tc.detach();const spec=runSpec(),S0=JSON.parse(JSON.stringify(S)),GS=cmpSpec();let R=null,RG=null;
+ loading.text(runTitle(spec,GS)+' の準備','同じ車とコースなら、次からは短くなります。');
+ const steps=[{k:'line',n:'走り方を計画して、車を置く',f(){R=createRun(S0,spec);R.spec=spec;R.d=massProps(S,+$('#sV').value||60);if(GS){RG=createRun(GS,spec);RG.d=massProps(GS);RG.spec=spec}}}];
+ const scene1=()=>{if(R.T&&(buildCourse.path!==R.path||buildCourse.lv!==look.level()))buildCourse(R.T,R.path)},ck=spec.course&&sceneKey(spec,S0);
+ if(ck&&ck!==startSim.ck)steps.push({k:'scene',n:'コースの景色を作る',f(){scene1();startSim.ck=ck}});
+ steps.push({k:'draw',n:'最初の1枚を描く',async f(){loading.lock();scene1();run=R;ghost=RG;if(ghost)buildGhost(GS);beginRun();preDraw();await look.compile(cam);look.render(cam)}});
+ try{if(!await prep.prepare([{S:S0},...(GS?[{S:GS}]:[])],spec,steps,loading))return toast('準備を中止しました'),false}
+ catch(e){if(simOn)stopSim();toast('準備の途中で止まりました：'+e.message);console.error(e);return false}
+ simLast=performance.now();return true}
+// 景色を作り直すかの見込み（一覧に出すかどうかだけ。実際に作るかは scene1 がラインの実物を見て決める）
+const sceneKey=(spec,s)=>{const c=COURSES.find(c=>c.id===spec.course);return [c.track,c.line,look.level(),s.veh.Wd,s.veh.lineMrg].join()};
+function beginRun(){ghostG.visible=!!ghost;
  hud.start();
  simOn=true;simT=0;hist2=[];rec2={minT:{s:Infinity},gmin:Infinity,hits:new Set()};lastRes=null;
  $('#sGo').textContent='■ 停止';$('#simbar').style.display='block';$('#simRes').innerHTML='';
  const isC=!!run.T;roadG.visible=!isC;courseG.visible=isC;grid1.visible=false;
- if(isC){if(courseOn!==run.T.id||buildCourse.path!==run.path){buildCourse(run.T,run.path);buildCourse.path=run.path}}
  bodyKeep=bodyMode;bodyMode='solid';applyBody();poseMain();poseGhost();
  // カメラを車の斜め後ろへ
  const P=run.P,c=Math.cos(P.psi),s=Math.sin(P.psi),tgt=carG.position.clone();
@@ -1286,12 +1309,18 @@ $('#invModal').onclick=e=>{if(e.target.id==='invModal')$('#invModal').classList.
 addEventListener('resize',()=>{if($('#invModal').classList.contains('on'))invCharts()});
 
 // まとめて測る（画面なしで最後まで計算）：この車と比較車、選んだコースまたは全コース
-async function measure(all){if(simOn)stopSim();const list=simKind==='course'?(all?COURSES.map(c=>c.id):[$('#sCourse').value]):simKind==='cyc'?(all?CYCLES.map(c=>c.id):[$('#sCyc').value]):[null],key=simKind==='cyc'?'cycle':'course',tm=simKind==='course'?900:simKind==='cyc'?4000:30;
+//  1回分を最後まで計算する。run.js の runToEnd と同じ結果で、合間に進み具合を出す
+async function runQuiet(S,spec,tm,o){const R=createRun(S,spec);R.tmax=tm;const T=R.T,P=R.P,len=T?(T.open?T.finishI-T.startI:T.N*R.nLaps+150)*T.ds:0;let t=performance.now();
+ while(!R.finished&&R.t<tm){tick(R,.05);if(performance.now()-t>120){o.prog(Math.min(.99,T?P.dist/len:R.t/(R.X?.tEnd||R.tmax)));await prep.paint();o.check();t=performance.now()}}return summarize(R)}
+async function measure(all){if(prep.busy())return;if(simOn)stopSim();const list=simKind==='course'?(all?COURSES.map(c=>c.id):[$('#sCourse').value]):simKind==='cyc'?(all?CYCLES.map(c=>c.id):[$('#sCyc').value]):[null],key=simKind==='cyc'?'cycle':'course',tm=simKind==='course'?900:simKind==='cyc'?4000:30;
  const SA=JSON.parse(JSON.stringify(S)),SB=cmpSpec(),out=[];$('#sMeas').disabled=$('#sMeasAll').disabled=$('#sGo').disabled=true;
  try{for(const id of list){const base=runSpec(),spec=id?{...base,[key]:id}:base;
-  $('#simRes').innerHTML=`<p class="msg">計算中… ${esc(specName(spec))}（${out.length+1}/${list.length}）</p>`;await new Promise(r=>setTimeout(r,20));
-  const a=runToEnd(SA,spec,tm);await new Promise(r=>setTimeout(r,0));const b=SB?runToEnd(SB,spec,tm):null;out.push({id,spec,a,b})}}
+  loading.text(runTitle(spec,SB)+' を計算'+(list.length>1?`（${out.length+1}／${list.length}）`:''),'画面には走らせず、最後まで計算だけします。');
+  let a=null,b=null;const steps=[{k:'meas'+simKind,n:'この車で最後まで走らせる',async f(o){a=await runQuiet(SA,spec,tm,o)}}];if(SB)steps.push({k:'meas'+simKind,n:'比較車で最後まで走らせる',async f(o){b=await runQuiet(SB,spec,tm,o)}});
+  if(!await prep.prepare([{S:SA},...(SB?[{S:SB}]:[])],spec,steps,loading))break;out.push({id,spec,a,b})}}
+ catch(e){toast('計算の途中で止まりました：'+e.message);console.error(e)}
  finally{$('#sMeas').disabled=$('#sMeasAll').disabled=$('#sGo').disabled=false}
+ if(!out.length){toast('計算を中止しました');return}if(out.length<list.length)toast(`中止しました。終わった ${out.length} 件だけ表示します`);
  run=out.at(-1).a.R;ghost=out.at(-1).b?.R||null;run.spec=out.at(-1).spec;lastCmp=out.map(x=>({nm:specName(x.spec),cmp:SB?cmpName():'',A:x.a.res,B:x.b?.res}));measOut=out;invSel=out.length-1;
  const one=out.length===1,o=out[0],isCyc=key==='cycle'&&simKind==='cyc',course=isCyc?'cyc':!!o.id;
  const fmtLap=x=>x.res.failed?'中断':fx(x.res.lap,2)+' s';
@@ -1343,19 +1372,20 @@ const outdoor=()=>simOn&&view==='persp';
 function preDraw(){tc.visible=tc.enabled=!!tc.object&&bodyMode!=='solid';// 塗装の表示では、部品を動かす矢印を出さない
  camRange();orbit.update();look.frame(cam,carG.position,outdoor())}
 const movie=createMovie({THREE,renderer,look,pcam,vp,resize,startSim,stopSim,simFrame,preDraw,setCam,tick,poseMain,poseGhost,snd:SND,toast,esc,CAMS,
- get simOn(){return simOn},get run(){return run},get ghost(){return ghost},get simLast(){return simLast},get S(){return S},get camMode(){return camMode},get kind(){return simKind},mul:v=>simMul=v,wheelRatio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
+ get simOn(){return simOn},get preparing(){return prep.busy()},get run(){return run},get ghost(){return ghost},get simLast(){return simLast},get S(){return S},get camMode(){return camMode},get kind(){return simKind},mul:v=>simMul=v,wheelRatio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
 movieBusy=()=>movie.busy;
-function loop(now){requestAnimationFrame(loop);if(movie.busy)return;look.tick(now);
+function loop(now){requestAnimationFrame(loop);if(movie.busy||prep.busy())return;look.tick(now);
  if(simOn)simFrame(now);
  if(hintG.children.length){const k=.55+.45*Math.abs(Math.sin((now-hintT)/260));for(const o of hintG.children)o.material.opacity=k}
  preDraw();look.render(cam);
  if(lblOn){const w=vp.clientWidth,h=vp.clientHeight,L=[];for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const lb=m.userData.lbl;
   if(!m.visible){lb.style.display='none';continue}m.getWorldPosition(_p);_p.y+=m.scale.y/2+.04;_p.project(cam);
   if(_p.z>1||_p.z<-1){lb.style.display='none';continue}lb.style.display='';const u=m.userData;if(u.lt!==c.name&&lb.offsetWidth){u.lt=c.name;u.lw=lb.offsetWidth}L.push({lb,x:(_p.x+1)/2*w,y:(1-_p.y)/2*h,w:u.lw||80})}
-  // 名札が重なるときは下へずらす
-  L.sort((a,b)=>a.y-b.y);L.forEach((a,i)=>{for(let k=0;k<i;k++){const b=L[k];if(Math.abs(a.x-b.x)<(a.w+b.w)/2+2&&Math.abs(a.y-b.y)<20){a.y=b.y+20;k=-1}}a.lb.style.left=a.x+'px';a.lb.style.top=a.y+'px'})}}
+  // 名札が重なるときは下へずらす（ちょうど20だと丸め誤差で「まだ重なる」と判定され、終わらなくなる）
+  L.sort((a,b)=>a.y-b.y);L.forEach((a,i)=>{for(let k=0;k<i;k++){const b=L[k];if(Math.abs(a.x-b.x)<(a.w+b.w)/2+2&&Math.abs(a.y-b.y)<20){a.y=b.y+20.5;k=-1}}a.lb.style.left=a.x+'px';a.lb.style.top=a.y+'px'})}}
 
 updCls();buildVehicle();rebuildComps();theme();setView('persp');refresh();updUndo();requestAnimationFrame(loop);
+requestAnimationFrame(()=>setTimeout(()=>{window.__boot?.();setTimeout(()=>prep.warm(()=>simOn||movie.busy||simKind!=='course'?null:{S,spec:runSpec()}),1200)},0));
 addEventListener('error',e=>toast('エラー: '+e.message));
 // 画面の形（js/modes.js）でグラフが隠れていた枠から出てきたとき描き直す
 if(window.ResizeObserver){const ro=new ResizeObserver(()=>{drawChart();drawLog()});ro.observe($('#chart'));ro.observe($('#clog'))}

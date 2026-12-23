@@ -14,7 +14,7 @@ import { G } from './mass.js';
 import { TABLE } from './combo_table.js';
 
 const FR = [0, .3, .6, .85];
-function test(S, gg, brkCap, V0, frac, mode, how) {
+export function comboTest(S, gg, brkCap, V0, frac, mode, how) {
   const dt = .0005, Lw = S.veh.L / 1000, dStop = dcMax(S.veh);
   const P = createVehicle(S, { esc: false }), Vs = mode === 'acc' ? V0 : V0 * 1.3; place(P, 0, 0, 0, Vs);
   const spd = () => Math.hypot(P.u, P.vv), ayT = () => frac * gg.ayMax(spd()), TR = mode === 'acc' ? 1.5 : .8;
@@ -43,6 +43,17 @@ function test(S, gg, brkCap, V0, frac, mode, how) {
   return ref > .3 ? { u: best.u, f: best.ay / Math.max(gg.ayMax(best.u), 1e-3), k: best.acc / ref } : null;
 }
 
+// 先に別スレッドで済ませた試験の結果（js/prep.js、2026-12-23）。鍵は comboKey と試験の条件。ここに無い試験はその場で計算するので、結果はどちらでも同じ
+export const COMBO_PRE = new Map();
+export const comboTestKey = (key, V, f, mode, how) => key + '|' + V + '|' + f + '|' + mode + '|' + how;
+// comboCal がこれから行う試験の一覧 [車速, 横G の割合, 向き, 舵の保ち方]。表や記憶があって試験が要らなければ null
+export function comboTodo(S, VMAX) {
+  const key = comboKey(S); if (CAL.has(key) || (TABLE[hashKey(key)] && S.veh.comboTable !== 'off')) return null;
+  const L = []; let last = -Infinity;
+  for (const kmh of COMBO_KMH) { const V = Math.min(kmh / 3.6, VMAX * .8); if (V <= last + 3) continue; last = V; for (const mode of ['acc', 'brk']) for (const f of FR) for (const how of [0, 1]) L.push([V, f, mode, how]); }
+  return L;
+}
+const COMBO_KMH = [30, 60, 110, 180];
 const CAL = new Map();
 // 運転手だけの設定（限界線図には関係しない）は鍵から外す。入れると、切り替えただけで前もって計算した表が使えなくなり、タイムがずれる（2026-12-22）
 const DRIVER_KEYS = new Set(['drvCut', 'fwdLift']);
@@ -58,12 +69,13 @@ export function comboCal(S, gg, brkCap) {
   //  1台 約 5〜7 秒かかる試験を省く。諸元を1つでも変えると鍵が変わり、その場で計算する（表が古くなっても結果は正しいまま、遅くなるだけ）
   const tb = TABLE[hashKey(key)]; if (tb && S.veh.comboTable !== 'off') { CAL.set(key, tb); return tb; }
   const out = { a: [], b: [] };
-  for (const kmh of [30, 60, 110, 180]) {
+  const test = (V, f, mode, how) => { const k = comboTestKey(key, V, f, mode, how), r = COMBO_PRE.has(k) ? COMBO_PRE.get(k) : comboTest(S, gg, brkCap, V, f, mode, how); COMBO_PRE.delete(k); return r; };
+  for (const kmh of COMBO_KMH) {
     const V = Math.min(kmh / 3.6, gg.VMAX * .8); if (out.a.length && V <= out.a.at(-1).u0 + 3) continue;
     for (const [mode, arr] of [['acc', out.a], ['brk', out.b]]) {
       const row = { u0: V, pts: [] };
       for (const f of FR) {
-        const r = [test(S, gg, brkCap, V, f, mode, 0), test(S, gg, brkCap, V, f, mode, 1)].filter(Boolean).sort((x, y) => y.k - x.k)[0];
+        const r = [test(V, f, mode, 0), test(V, f, mode, 1)].filter(Boolean).sort((x, y) => y.k - x.k)[0];
         if (r) row.pts.push(r);
       }
       if (row.pts.length) { row.u = row.pts.reduce((s, p) => s + p.u, 0) / row.pts.length; row.pts.sort((x, y) => x.f - y.f); arr.push(row); }
