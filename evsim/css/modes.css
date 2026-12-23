@@ -72,7 +72,7 @@ html.ui #p-inv #invModal.on+.uiEmpty{display:none}
 .uiRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .uiRow>select{flex:1 1 200px;width:auto}
 .uiRow label{display:grid;gap:2px;font-size:12px;color:var(--mute);flex:1 1 200px}
-.uiGo{width:100%;height:56px!important;font-size:18px!important;border-radius:12px!important;margin-top:12px}
+.uiGo{flex:1 1 auto;height:52px!important;font-size:18px!important;border-radius:12px!important}
 .uiMore{display:grid;gap:6px;margin-top:14px}
 .uiMore>b{font-size:13px;color:var(--mute);font-weight:500}
 .uiMore button{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:48px;padding:6px 12px;cursor:pointer;text-align:left;font-size:14px;color:var(--ink)}
@@ -86,7 +86,7 @@ html.ui #p-inv #invModal.on+.uiEmpty{display:none}
 .uiRes div:first-child small{color:#1d4a33}
 .uiRes b{font:700 18px/1.2 "Space Grotesk",Inter,sans-serif}
 .uiRes div:first-child b{font-size:40px;line-height:1.05}
-.uiRes em{font-style:normal;font-size:13px;margin-left:6px}
+.uiRes em{display:block;font-style:normal;font-size:12.5px}
 .uiRes div:first-child em{display:block;margin:2px 0 0}
 .uiEmpty{color:var(--mute);font-size:13px;padding:10px 2px}
 .uiNote{color:var(--mute);font-size:12.5px;margin:8px 0 0}
@@ -124,13 +124,11 @@ html.uiC #uiClassicBtn{display:inline-flex;align-items:center}
  html.ui #uiBar button svg{width:18px;height:18px}
  html.ui main.app{display:flex;flex-direction:column;height:calc(100dvh - var(--hdrH) - var(--uiBarH));overflow:hidden}
  html.ui section.view{flex:none;height:36dvh;min-height:220px;order:1}
- html.ui body.sim section.view{height:58dvh}
  html.ui aside.right{flex:1 1 auto;min-height:0;order:2;border:0;border-top:1px solid var(--line)}
  html.ui .cgbox{grid-template-columns:auto auto auto auto;top:auto;bottom:62px;right:8px;left:8px;padding:5px 10px}
  html.ui .ovl{max-width:calc(100% - 16px)}
  html.ui #uiSub button{padding:0 10px;font-size:13.5px}
  html.ui #p-place .lib{grid-template-columns:repeat(2,minmax(0,1fr))}
- html.ui .uiGo{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.18)}
 }
 @media(max-width:900px) and (pointer:coarse){html.ui #uiTools .btn,html.ui #uiTools .seg button{min-height:40px;height:40px}}
 @media(prefers-reduced-motion:reduce){html.ui *{transition:none!important}}
@@ -144,20 +142,48 @@ html.ui .uiCars .cico svg{width:100%;height:100%;display:block}
 html.ui #uiDeck{display:none}
 html.ui.uiDeckOn aside.right{display:flex;flex-direction:column;overflow:hidden}
 html.ui.uiDeckOn aside.right>#uiSub{flex:0 0 auto}
-html.ui.uiDeckOn #uiDeck{display:flex;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;gap:10px;padding:10px 14px 12px;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+html.ui.uiDeckOn #uiDeck{position:relative;display:flex;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;gap:10px;padding:10px 14px 12px;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 html.ui #uiDeck::-webkit-scrollbar{display:none}
-html.ui .uiCard{flex:0 0 100%;box-sizing:border-box;scroll-snap-align:center;scroll-snap-stop:always;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:0 12px 16px;overscroll-behavior-y:contain}
-html.ui .uiCardH{position:sticky;top:0;z-index:3;background:var(--panel);margin:0 -12px 6px;padding:10px 12px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);font-size:18px}
-html.ui .uiCardH span{display:flex;align-items:center;gap:6px}
-html.ui .uiCardH small{font-size:12px;color:var(--mute);min-width:3em;text-align:center}
-html.ui .uiCardGo{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
-html.ui .uiCardGo:disabled{opacity:.3;cursor:default}
+html.ui .uiCard{flex:0 0 100%;box-sizing:border-box;scroll-snap-align:center;scroll-snap-stop:always;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:4px 12px 16px;overscroll-behavior-y:contain}
 html.ui .uiCard>.pane{padding-left:0;padding-right:0;overflow:visible}
 @media(max-width:900px){
  html.ui.uiDeckOn #uiDeck{padding:8px 10px 10px;gap:8px}
- html.ui .uiCardH{font-size:16px;padding:8px 12px 6px}
  /* 3Dの上の重さ・重心の表示を小さく（2段・小さい字） */
- html.ui .cgbox{padding:4px 8px;gap:0 8px;font-size:10.5px;left:auto;right:6px;grid-template-columns:auto auto}
+ html.ui .cgbox{padding:4px 8px;gap:0 8px;font-size:11.5px;left:auto;right:6px;grid-template-columns:auto auto}
  html.ui .cgbox b{font-size:12.5px}
- html.ui .cgbox span{font-size:10.5px}
+}
+
+/* ---- 2026-12-22 見やすさの見直し ---- */
+/* 下の帯：再生速度と走らせる／停止。いつも見える */
+#uiFoot{display:none}
+html.ui #uiFoot:not([hidden]){display:flex;flex:none;gap:10px;align-items:flex-end;position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+#uiFoot label{display:grid;gap:2px;font-size:12px;color:var(--mute);flex:0 0 84px}
+#uiFoot select{height:36px}
+html.uiFootOn #vStop{display:none!important}
+/* 走らせる画面の下に出した欄と同じものは、細かい条件のほうでは出さない */
+html.ui #sKind,html.ui #sGo,html.ui #p-sim label:has(>:is(#sCourse,#sCyc,#sMan,#sRoad,#sCmp,#sMul)){display:none}
+/* 部品の名札は、部品が見える画面だけ */
+html.ui:not([data-view=edit]):not([data-view=lite]) #labels{display:none!important}
+html:not(.uiNoRes) .uiNoResMsg{display:none}
+.uiEmpty .btn{color:var(--ink)}
+html.ui body.sim .uiNoResMsg,html.ui body.sim #p-eRes{display:none!important}
+html.ui body:not(.sim) #p-live{display:none!important}
+.uiRes div:first-child em.up{color:#a3161b}.uiRes div:first-child em.dn{color:#0b5c34}
+html.uiNoRes #p-res>:not(.uiNoResMsg):not(details){display:none}
+.uiTune{margin:0}.uiTune summary{min-height:44px;display:flex;align-items:center}.uiTune summary:before{content:'▸';margin-right:6px}.uiTune[open] summary:before{content:'▾'}
+@media(max-width:900px){
+ /* かんたん：車は2段の横スクロール。コース選びと走らせるを最初の画面に収める */
+ html.ui[data-ui=C] .uiCars{grid-template-columns:none;grid-template-rows:auto auto;grid-auto-flow:column;grid-auto-columns:104px;overflow-x:auto;scrollbar-width:none;position:relative;margin:0 -14px;padding:0 14px 2px}
+ html.ui[data-ui=C] .uiCars button{padding:4px 4px 6px}
+ html.ui[data-ui=C] .uiCars button .cico{width:84px;height:36px}
+ html.ui #p-eCar,html.ui #p-eRun{padding-top:8px;padding-bottom:4px}
+ html.ui .uiCars+.uiRow .btn{height:36px;font-size:13px}
+ html.ui #uiSub button{padding:0 8px}
+ html.ui #uiRoadR label{flex:1 1 0}
+ .uiRes{grid-template-columns:repeat(2,minmax(0,1fr))}
+ /* 走っている間：選ぶ欄をしまって3Dを大きく */
+ html.ui body.sim section.view{flex:1 1 auto;height:auto}
+ html.ui body.sim aside.right{flex:0 0 auto;max-height:44dvh}
+ html.ui:is([data-view=drive]) body.sim :is(#uiSub,#p-eCar,#p-eRun,#p-eTune,#p-eRes,#p-m2){display:none!important}
+ html.ui body.sim #bodyM{display:none}
 }

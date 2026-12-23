@@ -70,7 +70,7 @@ function init(){
   if(li&&!sim){ms.hidden=false;const n=li.firstChild?.textContent||'';if($('#mSelN').textContent!==n)$('#mSelN').textContent=n}else ms.hidden=true}
  // 結果の要約（本体の結果表の先頭数行）
  function res(){const r=$('#simRes'),o=$('#mRes');if(!r||!MQ.matches)return;
-  const rows=[...r.querySelectorAll('table.rt tbody tr')].slice(0,3);
+  const rows=[...r.querySelectorAll('table.rt tbody tr:not(.grp)')].slice(0,3);
   if(!rows.length){const m=r.querySelector('p.msg');if(m&&/計算中/.test(m.textContent)){o.innerHTML=`<div><small>${esc(m.textContent)}</small></div>`;return}
    // 全コース・全モードの一括結果など、要約表(table.rt)がない結果でも入口だけは出す
    const h=r.querySelector('h3'),n=r.querySelectorAll('table tbody tr').length;
