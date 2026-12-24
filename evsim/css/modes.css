@@ -187,3 +187,15 @@ html.uiNoRes #p-res>:not(.uiNoResMsg):not(details){display:none}
  html.ui:is([data-view=drive]) body.sim :is(#uiSub,#p-eCar,#p-eRun,#p-eTune,#p-eRes,#p-m2){display:none!important}
  html.ui body.sim #bodyM{display:none}
 }
+
+/* ---- 2026-12-24 走行中は計器とロガーの欄（中身と見た目は js/hud.js） ---- */
+html.uiDash aside.right{display:flex;flex-direction:column;overflow:hidden}
+html.uiDash aside.right>:not(#hudDash):not(#uiFoot){display:none!important}
+html.ui #uiFoot #uiDashBtn{height:52px;border-radius:12px}
+@media(max-width:900px){
+ /* スマホ：上の2段をしまって、そのぶん3Dを縦に広げる。計器の欄は中身の高さだけ */
+ html.uiDash :is(header.top,#uiBar){display:none!important}
+ html.uiDash main.app{height:100dvh}
+ html.ui.uiDash body.sim aside.right{flex:0 0 auto;max-height:52dvh}
+ html.ui.uiDash #uiFoot{padding-top:6px}
+}
