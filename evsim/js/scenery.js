@@ -18,7 +18,18 @@ function textures() {
     kerb: canvas(8, 128, (x) => { for (let i = 0; i < 2; i++) { x.fillStyle = i ? '#dcdcd6' : '#a52420'; x.fillRect(0, i * 64, 8, 64); } }),
     soft: canvas(64, 4, (x, w) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.3, 'rgba(255,255,255,1)'); g.addColorStop(.7, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, 4); }),
     tuft: canvas(64, 64, (x) => { for (let i = 0; i < 26; i++) { const a = 8 + R() * 48; x.strokeStyle = `hsl(${70 + R() * 25} 36% ${46 + R() * 20}%)`; x.lineWidth = 3.4; x.beginPath(); x.moveTo(a, 64); x.quadraticCurveTo(a, 36, a + (R() - .5) * 26, 6 + R() * 26); x.stroke(); } }),
+    film: canvas(512, 512, (x, w, h) => { x.fillStyle = 'rgb(92,92,92)'; x.fillRect(0, 0, w, h); patch(x, w, h, 34, () => R() < .5 ? 'rgba(40,40,40,.45)' : 'rgba(150,150,150,.4)', 120); }, 0),   // 水の膜のむら（暗いほどつやが出る）
   };
+}
+/** 濡れた路面の見た目（2026-12-24）。暗くして、つやを出し、空を弱く映す。見た目だけで、μ は track.js・ext.js が別に決める。
+ *  映るのは空だけ（車や木は映らない）。木の並ぶところまで空が映ると白くなりすぎるので、映り込みは弱めにしてある */
+export function setWet(grp, wet) {
+  const r = grp.userData.road; if (!r || r.wet === wet) return; r.wet = wet; const m = r.mat;
+  m.color.set(wet ? 0x74777b : 0xffffff); m.roughness = wet ? 1 : r.dry.roughness; m.roughnessMap = wet ? textures().film : null;
+  m.envMapIntensity = wet ? .5 : 1; m.bumpScale = wet ? r.dry.bumpScale * .25 : r.dry.bumpScale;
+  // 太陽の照り返しは、逆光で路面一面が白くなるので弱める
+  m.onBeforeCompile = wet ? sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= .3;'); } : () => { };
+  m.customProgramCacheKey = () => wet ? 'wetroad' : ''; m.needsUpdate = true;
 }
 /** 路面から景色まで。add(mesh) で親に足す。opt: 画質の段階 */
 export function buildScenery(T, path, grp, opt) {
@@ -33,7 +44,8 @@ export function buildScenery(T, path, grp, opt) {
   { const an = opt.nature ? (opt.body ? 8 : 3) : X.grass.userData.an ??= X.grass.anisotropy; X.grass.userData.an ??= X.grass.anisotropy; if (X.grass.anisotropy !== an) { X.grass.anisotropy = an; X.grass.needsUpdate = true; } }
   // 路面：舗装の種類（アスファルト・コンクリート・石畳）で色を変える
   const SC = { asphalt: [.225, .222, .218], concrete: [.5, .485, .455], cobblestone: [.36, .335, .3] }, sc = i => SC[T.SURF[i]] || SC.asphalt;
-  strip(i => [-1, -.5, 0, .5, 1].map(k => [k * W(i), 0, (k + 1) * W(i) / 4, sc(i)]), M({ map: X.road, bumpMap: X.bump, bumpScale: opt.body ? 1.2 : 0, vertexColors: true, roughness: .9 }), { cols: true });
+  const road = M({ map: X.road, bumpMap: X.bump, bumpScale: opt.body ? 1.2 : 0, vertexColors: true, roughness: .9 }); grp.userData.road = { mat: road, wet: false, dry: { bumpScale: road.bumpScale, roughness: .9 } };
+  strip(i => [-1, -.5, 0, .5, 1].map(k => [k * W(i), 0, (k + 1) * W(i) / 4, sc(i)]), road, { cols: true });
   // 走行ラインのタイヤ跡（サーキットだけ）
   const po = i => (path.X[i] - T.X[i]) * T.NX[i] + (path.Y[i] - T.Y[i]) * T.NY[i];
   if (!city) strip(i => { const o = Math.max(-W(i) + 1.7, Math.min(W(i) - 1.7, po(i))); return [[o - 1.7, .006, 0], [o + 1.7, .006, 1]]; }, M({ color: 0x08090a, alphaMap: null, map: X.soft, transparent: true, opacity: .42, depthWrite: false, roughness: .75, ...dec(1) }));

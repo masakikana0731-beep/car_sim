@@ -27,7 +27,7 @@ const ITEMS = {
 const PRE = [['すっきり', ['spd', 'time']], ['走りの分析', ['spd', 'time', 'ped', 'str', 'gg', 'tire', 'map']], ['全部', Object.keys(ITEMS)], ['なし', []]];
 
 export function createMovie(A) {
-  let cfg = { res: '480p', q: 'std', blur: .5, on: ['spd', 'time', 'ped', 'str'], pos: {} }; try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
+  let cfg = { res: '480p', q: 'std', blur: .5, snd: true, on: ['spd', 'time', 'ped', 'str'], pos: {} }; try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
   cfg.on = cfg.on.filter(k => ITEMS[k]); if (!RES.some(r => r[2] === cfg.res)) cfg.res = '480p'; if (!QS[cfg.q]) cfg.q = 'std'; if (!(cfg.blur in BL)) cfg.blur = .5;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
   const st = document.createElement('style'); st.textContent = `
@@ -43,14 +43,16 @@ export function createMovie(A) {
 <div class="st"><canvas id="mvC"></canvas><video id="mvV" controls playsinline loop hidden></video><progress id="mvP" max="1" value="0" hidden></progress><p id="mvS" role="status" class="m"></p></div>
 <div><fieldset data-set><legend>1. 範囲</legend><select id="mvR" class="inp" aria-label="動画にする範囲"></select><p class="m" id="mvW"></p></fieldset>
 <fieldset data-set><legend>2. 画質</legend><div class="c" data-g="res"></div><p class="m">描き方（1コマに重ねる枚数。多いほどなめらか）</p><div class="c" data-g="q"></div><p class="m">動きのぼかし</p><div class="c" data-g="blur"></div></fieldset>
-<fieldset data-set><legend>3. 画面に出すデータ</legend><div class="c" data-g="pre" style="margin-bottom:8px"></div><div class="c" data-g="on"></div><p class="m">上の画面でドラッグすると場所を動かせます。<button class="btn" id="mvD" style="min-height:32px;padding:0 10px">場所を元に戻す</button></p></fieldset>
+<fieldset data-set><legend>3. 音</legend><div class="c" data-g="snd"></div><p class="m">走行中と同じ音（音量バランスの設定も同じ）。書き出し中は鳴りません。</p></fieldset>
+<fieldset data-set><legend>4. 画面に出すデータ</legend><div class="c" data-g="pre" style="margin-bottom:8px"></div><div class="c" data-g="on"></div><p class="m">上の画面でドラッグすると場所を動かせます。<button class="btn" id="mvD" style="min-height:32px;padding:0 10px">場所を元に戻す</button></p></fieldset>
 <div class="est"><p>書き出しにかかる時間（推定）<br><b id="mvE">—</b></p><p class="m" id="mvN"></p><button class="btn pri" id="mvGo" disabled>書き出しを始める</button> <button class="btn" id="mvStop" hidden>中止</button> <button class="btn pri" id="mvSave" hidden>動画を保存</button> <button class="btn" id="mvBack" hidden>設定に戻る</button>
-<p class="m">端末の中だけで作ります。書き出し中は、この画面を開いたままにしてください。音は入りません。</p></div></div></div>`; document.body.append(el);
+<p class="m">端末の中だけで作ります。書き出し中は、この画面を開いたままにしてください。</p></div></div></div>`; document.body.append(el);
   const $ = s => el.querySelector(s), cv = $('#mvC'), c2 = cv.getContext('2d', { alpha: false }), shot = document.createElement('canvas'), s2 = shot.getContext('2d', { alpha: false });
   let busy = false, mb = null, codec = null, job = 0, ready = null, out = null, stop = false, ctx = null, phys = .03, writing = false, placed = false;   // placed：範囲の始めまで走らせ終わったか
   const say = t => { $('#mvS').textContent = t; }, wait = () => new Promise(r => setTimeout(r, 0)), size = () => { const [w, h] = RES.find(r => r[2] === cfg.res); return [w, h]; };
   const chip = (g, L, cur) => { $(`[data-g=${g}]`).innerHTML = L.map(([k, n]) => `<button data-k="${k}" aria-pressed="${cur(k)}">${n}</button>`).join(''); };
   const draw = () => { chip('res', RES.map(r => [r[2], r[2]]), k => k === cfg.res); chip('q', Object.entries(QS).map(([k, v]) => [k, `${v[0]}（${v[1]}枚）`]), k => k === cfg.q); chip('blur', Object.entries(BL).sort((a, b) => a[0] - b[0]), k => +k === cfg.blur);
+    chip('snd', [[1, '入れる'], [0, '入れない']], k => !!k === !!cfg.snd);
     chip('pre', PRE.map((p, i) => [i, p[0]]), k => PRE[k][1].length === cfg.on.length && PRE[k][1].every(q => cfg.on.includes(q))); chip('on', Object.entries(ITEMS).map(([k, v]) => [k, v.n]), k => cfg.on.includes(k)); };
 
   // 重ね表示：位置は「画面の余白を除いた割合」（0＝左・上、1＝右・下）で持ち、解像度が変わっても同じ見え方にする
@@ -95,18 +97,20 @@ export function createMovie(A) {
     const { w, h, sec } = ready, q = range(), n0 = ++job; stop = false; writing = true; el.querySelectorAll('[data-set]').forEach(f => f.disabled = true); $('#mvGo').hidden = $('#mvX').hidden = true; $('#mvStop').hidden = $('#mvP').hidden = false; $('#mvP').value = 0;
     let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (e) { }
     const target = new mb.BufferTarget(), mp4 = codec === 'avc', o = new mb.Output({ format: mp4 ? new mb.Mp4OutputFormat() : new mb.WebMOutputFormat(), target }), src = new mb.CanvasSource(cv, { codec, bitrate: rate(w, h), keyFrameInterval: 2 });
-    let f = 0, tick = 0; try {
-      o.addVideoTrack(src, { frameRate: FPS }); await o.start(); const N = Math.max(1, Math.round(sec * FPS)), dt = 1000 / FPS, t0 = performance.now(), sh = cfg.blur;
+    let f = 0, tick = 0, as = null, note = ''; try {
+      o.addVideoTrack(src, { frameRate: FPS });
+      if (cfg.snd) { const ac = await mb.getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus'], { numberOfChannels: 1, sampleRate: 48000 }).catch(() => null); if (ac) { as = new mb.AudioBufferSource({ codec: ac, bitrate: 128000 }); o.addAudioTrack(as); A.snd.movie.start(); el.lastAudio = ac; } else note = '。この端末では音の形式に対応していないため、音なしです'; }
+      await o.start(); const N = Math.max(1, Math.round(sec * FPS)), dt = 1000 / FPS, t0 = performance.now(), sh = cfg.blur;
       while (!stop && A.simOn && !over(q)) {
         if (sh < 1) adv(dt * (1 - sh)); if (!A.simOn) break;
-        frame(w, h, (k, n) => { if (sh && A.simOn) adv(dt * sh / n); }); if (!A.run) break; paint(); await src.add(f / FPS, 1 / FPS); f++;
+        frame(w, h, (k, n) => { if (sh && A.simOn) adv(dt * sh / n); }); if (!A.run) break; paint(); await src.add(f / FPS, 1 / FPS); f++; if (as) A.snd.movie.frame(f / FPS);
         if (performance.now() - tick > 150) { tick = performance.now(); const e = (tick - t0) / 1000; $('#mvP').value = Math.min(1, f / N); say(`${f} / 約${N} コマ　残り ${dur(Math.max(0, e / f * (N - f)))}`); await wait(); }
       }
-      if (!f) throw new Error('1コマも描けませんでした'); say('まとめています…'); await o.finalize(); out = new Blob([target.buffer], { type: mp4 ? 'video/mp4' : 'video/webm' }); out.ext = mp4 ? 'mp4' : 'webm';
+      if (!f) throw new Error('1コマも描けませんでした'); say('まとめています…'); if (as) await as.add(await A.snd.movie.render(f / FPS)); await o.finalize(); out = new Blob([target.buffer], { type: mp4 ? 'video/mp4' : 'video/webm' }); out.ext = mp4 ? 'mp4' : 'webm';
       const v = $('#mvV'); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(out); v.hidden = false; cv.hidden = true; $('#mvSave').hidden = false; const t = (performance.now() - t0) / 1000;
-      say(`${stop ? '途中まで' : '完成'}：${fx(f / FPS, 1)}秒の動画を ${dur(t).slice(1)}で作りました（動画1秒あたり ${fx(t / (f / FPS), 1)}秒、${fx(out.size / 1e6, 1)} MB）`); el.last = { f, t, size: out.size, buf: target.buffer };
+      say(`${stop ? '途中まで' : '完成'}：${fx(f / FPS, 1)}秒の動画を ${dur(t).slice(1)}で作りました（動画1秒あたり ${fx(t / (f / FPS), 1)}秒、${fx(out.size / 1e6, 1)} MB）${note}`); el.last = { f, t, size: out.size, buf: target.buffer };
     } catch (e) { say('失敗しました：' + e.message); try { await o.cancel?.(); } catch (_) { } }
-    finally { writing = false; lock?.release?.().catch?.(() => { }); $('#mvStop').hidden = $('#mvP').hidden = true; $('#mvX').hidden = $('#mvBack').hidden = false; }
+    finally { A.snd.movie.end(); writing = false; lock?.release?.().catch?.(() => { }); $('#mvStop').hidden = $('#mvP').hidden = true; $('#mvX').hidden = $('#mvBack').hidden = false; }
   }
   const back = () => { $('#mvV').pause(); $('#mvV').hidden = $('#mvSave').hidden = $('#mvBack').hidden = true; cv.hidden = $('#mvGo').hidden = false; el.querySelectorAll('[data-set]').forEach(f => f.disabled = false); prepare(true); };
 
@@ -121,7 +125,7 @@ export function createMovie(A) {
     el.hidden = false; document.body.style.overflow = 'hidden'; draw(); cv.hidden = $('#mvGo').hidden = false; $('#mvV').hidden = $('#mvSave').hidden = $('#mvBack').hidden = true; el.querySelectorAll('[data-set]').forEach(f => f.disabled = false); $('#mvX').focus(); prepare(true);
   }
   function close() { if (writing) return; job++; $('#mvV').pause(); if (A.simOn) A.stopSim(); el.hidden = true; document.body.style.overflow = ''; busy = false; ctx = null; A.snd.on = sndOn; A.mul(+document.querySelector('#sMul').value); A.look.freeTargets(); A.look.force(null); A.resize(); document.querySelector('#sMovie')?.focus(); }
-  el.addEventListener('click', e => { const b = e.target.closest('[data-g] button'); if (!b || writing) return; const g = b.parentNode.dataset.g, k = b.dataset.k; if (g === 'pre') cfg.on = [...PRE[k][1]]; else if (g === 'on') cfg.on = cfg.on.includes(k) ? cfg.on.filter(x => x !== k) : [...cfg.on, k]; else cfg[g] = g === 'blur' ? +k : k; save(); draw(); if (g === 'res' || g === 'q') prepare(false); else if (A.run && shot.width > 300) paint(); });
+  el.addEventListener('click', e => { const b = e.target.closest('[data-g] button'); if (!b || writing) return; const g = b.parentNode.dataset.g, k = b.dataset.k; if (g === 'pre') cfg.on = [...PRE[k][1]]; else if (g === 'on') cfg.on = cfg.on.includes(k) ? cfg.on.filter(x => x !== k) : [...cfg.on, k]; else cfg[g] = g === 'blur' ? +k : g === 'snd' ? k === '1' : k; save(); draw(); if (g === 'res' || g === 'q') prepare(false); else if (A.run && shot.width > 300) paint(); });
   $('#mvR').onchange = () => prepare(true); $('#mvX').onclick = close; $('#mvGo').onclick = () => { if (ready) write(); }; $('#mvStop').onclick = () => { stop = true; }; $('#mvBack').onclick = back; $('#mvD').onclick = () => { cfg.pos = {}; save(); paint(); };
   $('#mvSave').onclick = async () => { const name = `evsim_${new Date().toISOString().slice(0, 10)}.${out.ext}`; try { if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw { code: '保存に対応していない画面です' }; await d.save({ filename: name, data: out }); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(out); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); } say('保存しました'); } catch (e) { say(e?.code === 'declined' ? '保存を取りやめました' : `保存できませんでした（${e?.code || e?.message || '不明'}）`); } };
   addEventListener('keydown', e => { if (e.key === 'Escape' && busy) close(); });
