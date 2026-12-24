@@ -899,8 +899,9 @@ const ghostG=new THREE.Group();ghostG.visible=false;scene.add(ghostG);
 function buildGhost(GS){disposeG(ghostG);const v=GS.veh,b=buildBody(GS.cls,v,(PRESETS[GS.cls]||PRESETS.std).paint,false);
  for(const m of b.mats){m.opacity=.38;m.transparent=true;m.depthWrite=false}for(const o of b.solidOnly)o.visible=false;b.group.traverse(o=>{o.castShadow=false});ghostG.add(b.group);
  for(const x of[0,v.L])for(const g of[1,-1]){const w=buildWheel(GS.cls,v,g,false),q=new THREE.Group();q.add(...w.spin);q.position.set(m2(x),m2(v.tr),g*m2(v.T)/2);q.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material.transparent=true;o.material.opacity=.4}});ghostG.add(q)}}
-// 路面の高さと勾配（CG位置）
-function groundAt(R){if(R.kind!=='course')return {z:0,al:0};const T=R.T,i=R.X.ti;return {z:T.Zs[i]-T.z0,al:Math.atan(T.GR[i])}}
+// 路面の高さと勾配（CG位置）。コースの点（約2 m おき）の間は直線でつなぐ（2026-12-24。前は最寄りの点の値をそのまま使い、坂で車が階段状に上下していた）
+function groundAt(R){if(R.kind!=='course')return {z:0,al:0};const T=R.T,P=R.P,i=R.X.ti,N=T.N,w=k=>T.open?clamp(k,0,N-1):((k%N)+N)%N;
+ const u=((P.x-T.X[i])*T.TX[i]+(P.y-T.Y[i])*T.TY[i])/T.ds,k=i+Math.floor(u),f=u-Math.floor(u),at=A=>A[w(k)]*(1-f)+A[w(k+1)]*f;return {z:at(T.Zs)-T.z0,al:Math.atan(at(T.GR))}}
 function placeCar(grp,R,d){const P=R.P,c=Math.cos(P.psi),s=Math.sin(P.psi),a=m2(d.xcg),yc=m2(d.ycg),g=groundAt(R);
  const ox=P.x+a*c-yc*s,oy=P.y+a*s+yc*c;grp.position.set(ox,g.z+a*Math.sin(g.al),-oy);grp.rotation.order='YZX';grp.rotation.set(0,P.psi+Math.PI,-g.al)}
 function poseMain(){const P=run.P,v=S.veh,d=run.d,R=m2(v.tr);placeCar(carG,run,d);
