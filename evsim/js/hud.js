@@ -1,5 +1,6 @@
 // 走行中の表示（2026-12-10）：数値は折りたたみ式の「計器」ウィンドウに、項目ごとにON/OFF。
 // ステアリング・摩擦円・ペダル・大きな速度は3Dの上に重ねる表示として選べる。おすすめのプリセット3つ。設定はこのブラウザに保存（evsim.hud.v1）。
+// 置き場所（cfg.dock、2026-12-24）：panel＝下（PCは右）の計器欄 #hudDash にロガーと一緒にまとめる（js/modes.js の画面だけ）、over＝前と同じく3Dの上に重ねる。
 // 本体（index.html）からは hud.start() / hud.stop() / hud.frame(ctx) を呼ぶだけ。
 const G = 9.81, DEG = Math.PI / 180;
 const fx = (v, d = 0) => Number.isFinite(v) ? v.toFixed(d) : '—';
@@ -30,7 +31,7 @@ const NUM = [
 // 画面に重ねる表示
 const OVL = [['ov_steer', 'ステアリング'], ['ov_gg', '摩擦円（車全体）'], ['ov_tire', '摩擦円（4輪）'], ['ov_pedal', 'ペダル'], ['ov_spd', '大きな速度']];
 export const PRESETS = [
-  { k: 'simple', n: 'すっきり', d: '速度とタイムだけ。コクピット視点向け', on: ['v', 'lap', 'cmp', 'ov_steer', 'ov_pedal'] },
+  { k: 'simple', n: 'すっきり', d: '速度・タイム・ハンドル・ペダル・G', on: ['v', 'lap', 'cmp', 'ov_steer', 'ov_gg', 'ov_pedal'] },
   { k: 'drive', n: '走りの分析', d: 'G・舵・タイヤの限界の使い方を見る', on: ['v', 'lap', 'cmp', 'ay', 'ax', 'st', 'ctl', 'yaw', 'mu', 'ov_steer', 'ov_gg', 'ov_tire', 'ov_pedal'] },
   { k: 'energy', n: '電費・エネルギー', d: '電力・電費・勾配と進み具合', on: ['v', 'lap', 'pw', 'en', 'pos', 'gr', 'cyc', 'ov_pedal'] },
 ];
@@ -39,8 +40,9 @@ const KEY = 'evsim.hud.v1';
 export function createHud({ view, ovl, ratio }) {
   const wheelDeg = P => (P.delta || 0) * ratio() / DEG;
   let cfg = { on: Object.fromEntries(PRESETS[0].on.map(k => [k, 1])), fold: false };
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.on) cfg = { ...cfg, ...s }; } catch (e) { }
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.on) cfg = { ...cfg, ...s }; if (s && s.on && !s.dock && Object.keys(s.on).filter(k => s.on[k]).sort().join() === 'cmp,lap,ov_pedal,ov_steer,v') cfg.on.ov_gg = 1; } catch (e) { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
+  if (cfg.dock !== 'over') cfg.dock = 'panel';
   const on = k => !!cfg.on[k];
 
   const css = document.createElement('style'); css.textContent = `
@@ -72,6 +74,19 @@ body.sim .hudSpd.on{display:block}
 .hudChips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .hudPop .row{display:flex;gap:6px;margin-top:10px;justify-content:space-between;align-items:center}
 .hudPop .row button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;min-height:30px}
+#hudDash{display:none}
+html.uiDash :is(.hudBox,.hudOv,.hudSpd){display:none!important}
+html.uiDash #hudDash{display:flex;flex-direction:column;gap:8px;padding:10px 12px;flex:1 1 auto;min-height:0;overflow:auto}
+.hdTop{display:flex;align-items:flex-end;gap:16px;font-family:"Space Grotesk",Inter,"Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums}
+.hdTop div{white-space:nowrap}.hdTop small{display:block;font:500 12px/1.3 Inter,"Noto Sans JP",sans-serif;color:var(--mute)}.hdTop b{font-size:20px;line-height:1.2}
+.hdTop .hdV{min-width:112px}.hdTop .hdV b{font-size:44px;line-height:1}.hdTop .hdV small{display:inline;margin-left:4px}.hdTop .hdL{min-width:72px}.hdTop:empty,.hdG:empty,.hdN:empty{display:none}
+.hdHead{display:flex;flex-direction:column;gap:8px}.hdG{display:flex;gap:6px;justify-content:center}.hdG canvas{display:block;flex:none}
+.hdN{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}.hdN dt{color:var(--mute)}.hdN dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.hdN dd.q{display:grid;grid-template-columns:repeat(4,auto);justify-content:end;gap:0 10px}.hdN .hot{color:var(--err);font-weight:700}
+.hdLog canvas#clog{margin:0;height:220px}.hdLog .lg{font-size:12px}
+@media(max-width:900px){html.uiDash #hudDash{gap:6px;padding:8px 10px}
+ .hdHead:not(.wide){flex-direction:row;align-items:center;justify-content:space-between}.hdHead:not(.wide) .hdTop{display:grid;gap:3px}.hdHead:not(.wide) .hdTop>div:not(.hdV){display:flex;gap:8px;align-items:baseline}.hdHead:not(.wide) .hdTop b{font-size:17px}.hdHead:not(.wide) .hdV b{font-size:44px}.hdHead:not(.wide) .hdC small{order:1}
+ .hdLog canvas#clog{height:clamp(96px,16dvh,124px)}.hdLog .lg{margin-top:2px;gap:0 12px}.hdN dd.q{grid-template-columns:repeat(2,auto)}}
 @media(max-width:900px){.hudBox{top:auto;bottom:8px;left:8px;max-height:42%;max-width:62%}.hudBox dd{white-space:normal}.hudOv{right:8px;bottom:8px;gap:4px}.hudSpd{bottom:auto;top:46px;font-size:34px}
  .hudPop{left:8px!important;right:8px;width:auto;top:auto!important;bottom:8px}.hudPre{grid-template-columns:1fr}}
 @media(pointer:coarse){.hudChips button,.hudPop .row button{min-height:38px;padding:4px 12px}}`;
@@ -87,6 +102,28 @@ body.sim .hudSpd.on{display:block}
   const pop = document.createElement('div'); pop.className = 'hudPop'; pop.id = 'hudPop'; pop.hidden = true; document.body.appendChild(pop);
   const cvs = {}; for (const [k] of OVL) if (k !== 'ov_spd') { const c = document.createElement('canvas'); c.dataset.k = k; ov.appendChild(c); cvs[k] = c; }
 
+  // 計器欄：js/modes.js が走行中だけ枠へ入れて html.uiDash を付ける。ロガー（#clog）は走行中だけ借りて、終わったら元の場所へ返す
+  const dash = document.createElement('div'); dash.id = 'hudDash'; dash.dataset.dock = cfg.dock;
+  dash.innerHTML = '<div class="hdHead"><div class="hdTop"></div><div class="hdG"></div></div><div class="hdLog"><div class="lg"><span><i style="background:var(--mintInk)"></i>速度</span><span><i style="background:#999"></i>比較車</span><span><i style="background:#2f9e66"></i>アクセル</span><span><i style="background:#e5484d"></i>ブレーキ</span></div></div><dl class="hdN"></dl>'; view.appendChild(dash);
+  const head = dash.querySelector('.hdHead');   // スマホで図が3つまでなら、速度の横に図を並べて欄を低くする
+  const dTop = dash.querySelector('.hdTop'), dG = dash.querySelector('.hdG'), dN = dash.querySelector('.hdN'), dLog = dash.querySelector('.hdLog');
+  let docked = false; const home = document.createComment('clog');
+  function dock(v) {
+    if (v === docked) return; docked = v; last = null;
+    const log = document.getElementById('clog');
+    if (v) {
+      for (const [k] of OVL) if (cvs[k]) { cvs[k].classList.remove('hudFl'); for (const q of ['left', 'top', 'right', 'bottom', 'transform']) cvs[k].style[q] = ''; dG.appendChild(cvs[k]); }
+      if (log) { log.before(home); dLog.prepend(log); }
+    } else {
+      for (const [k] of OVL) if (cvs[k]) ov.appendChild(cvs[k]);
+      if (log && home.parentNode) home.replaceWith(log);
+      place(); pin();
+    }
+  }
+  addEventListener('hud:dock', e => dock(!!e.detail));
+  // 図の大きさ：欄の幅に収まる範囲で、スマホは96、PCは118まで
+  const dashSize = () => { const r = OVL.reduce((a, [k]) => a + (cvs[k] && on(k) ? (k === 'ov_pedal' ? .42 : 1) : 0), 0), n = OVL.filter(([k]) => cvs[k] && on(k)).length; const wide = r > 2.5; head.classList.toggle('wide', wide); return Math.max(56, Math.min(small() ? 96 : 118, Math.floor((dash.clientWidth - 24 - (small() && !wide ? 170 : 0) - 6 * (n - 1) - 2) / (r || 1)))); };
+
   const small = () => matchMedia('(max-width:900px)').matches;
   const place = () => { if (cfg.pos?.box) return; if (small()) { box.style.top = ''; return; } const r = ovl.getBoundingClientRect(), p = view.getBoundingClientRect(); box.style.top = Math.max(44, r.bottom - p.top + 6) + 'px'; };
   addEventListener('resize', place);
@@ -98,13 +135,15 @@ body.sim .hudSpd.on{display:block}
   const render = () => {
     const cur = preNow();
     pop.innerHTML = `<b>走行中の表示</b><h4>おすすめ</h4><div class="hudPre">${PRESETS.map(p => `<button data-pre="${p.k}" class="${p.k === cur ? 'on' : ''}"><b>${p.n}</b><small>${p.d}</small></button>`).join('')}</div>
-<h4>計器ウィンドウに出す数値（ウィンドウは見出しを押すと折りたためます）</h4><div class="hudChips">${NUM.map(([k, n]) => `<button data-k="${k}" aria-pressed="${on(k)}">${n}</button>`).join('')}</div>
-<h4>画面に重ねる</h4><div class="hudChips">${OVL.map(([k, n]) => `<button data-k="${k}" aria-pressed="${on(k)}">${n}</button>`).join('')}</div>
-<div class="row"><button data-all="0">すべて消す</button><button data-unpin>位置を元に戻す</button><button data-close>閉じる</button></div><p style="margin:8px 0 0;font-size:11px;color:var(--mute)">計器ウィンドウ（見出し）と重ねた表示は、ドラッグで好きな場所へ動かせます。</p>`;
+${document.documentElement.classList.contains('ui') ? `<h4>置き場所</h4><div class="hudChips"><button data-dock="panel" aria-pressed="${cfg.dock === 'panel'}">計器の欄（ロガーつき）</button><button data-dock="over" aria-pressed="${cfg.dock === 'over'}">3Dの上に重ねる</button></div>` : ''}
+<h4>数値</h4><div class="hudChips">${NUM.map(([k, n]) => `<button data-k="${k}" aria-pressed="${on(k)}">${n}</button>`).join('')}</div>
+<h4>図</h4><div class="hudChips">${OVL.filter(([k]) => !docked || cvs[k]).map(([k, n]) => `<button data-k="${k}" aria-pressed="${on(k)}">${n}</button>`).join('')}</div>
+<div class="row"><button data-all="0">すべて消す</button>${docked ? '' : '<button data-unpin>位置を元に戻す</button>'}<button data-close>閉じる</button></div>${docked ? '' : '<p style="margin:8px 0 0;font-size:11px;color:var(--mute)">計器ウィンドウ（見出し）と重ねた表示は、ドラッグで好きな場所へ動かせます。</p>'}`;
   };
   pop.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
     if (b.dataset.pre) { const p = PRESETS.find(x => x.k === b.dataset.pre); cfg.on = Object.fromEntries(p.on.map(k => [k, 1])); cfg.fold = false; fold(); }
+    else if (b.dataset.dock) { cfg.dock = dash.dataset.dock = b.dataset.dock; dispatchEvent(new Event('hud:pref')); }
     else if (b.dataset.k) cfg.on[b.dataset.k] = on(b.dataset.k) ? 0 : 1;
     else if (b.dataset.all) cfg.on = {};
     else if (b.hasAttribute('data-close')) { pop.hidden = true; return; }
@@ -127,12 +166,12 @@ body.sim .hudSpd.on{display:block}
   let dragged = false;
   const float = el => { if (el.parentNode !== view) view.appendChild(el); el.classList.add('hudFl'); el.style.transform = 'none'; el.style.right = 'auto'; el.style.bottom = 'auto'; };
   const putAt = (el, X, Y) => { const W = view.clientWidth, H = view.clientHeight; el.style.left = Math.max(0, Math.min(X, W - el.offsetWidth)) + 'px'; el.style.top = Math.max(0, Math.min(Y, H - Math.min(el.offsetHeight, 40))) + 'px'; };
-  function pin() { const W = view.clientWidth, H = view.clientHeight; if (!W) return; for (const [k, el] of Object.entries(els())) { const p = cfg.pos[k]; if (!p) continue; float(el); putAt(el, p.x * W, p.y * H); } }
-  function unpinAll() { cfg.pos = {}; for (const el of Object.values(els())) { el.classList.remove('hudFl'); for (const q of ['left', 'top', 'right', 'bottom', 'transform']) el.style[q] = ''; } for (const [k] of OVL) if (cvs[k]) ov.appendChild(cvs[k]); place(); lift(); }
+  function pin() { if (docked) return; const W = view.clientWidth, H = view.clientHeight; if (!W) return; for (const [k, el] of Object.entries(els())) { const p = cfg.pos[k]; if (!p) continue; float(el); putAt(el, p.x * W, p.y * H); } }
+  function unpinAll() { cfg.pos = {}; for (const el of Object.values(els())) { el.classList.remove('hudFl'); for (const q of ['left', 'top', 'right', 'bottom', 'transform']) el.style[q] = ''; } if (!docked) for (const [k] of OVL) if (cvs[k]) ov.appendChild(cvs[k]); place(); lift(); }
   for (const [k, el] of Object.entries(els())) {
     const handle = k === 'box' ? fb : el;
     handle.addEventListener('pointerdown', e => {
-      if (e.button > 0) return; e.stopPropagation(); const r = el.getBoundingClientRect(), v = view.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left - v.left, oy = r.top - v.top; let mv = false;
+      if (e.button > 0 || docked) return; e.stopPropagation(); const r = el.getBoundingClientRect(), v = view.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left - v.left, oy = r.top - v.top; let mv = false;
       dragged = false;   // 要素を付け替えるとポインターの捕捉が外れるので、動きは window で受ける
       const move = ev => { const dx = ev.clientX - sx, dy = ev.clientY - sy; if (!mv && Math.hypot(dx, dy) < 5) return; if (!mv) { mv = true; float(el); el.classList.add('hudDrag'); } putAt(el, ox + dx, oy + dy); ev.preventDefault(); };
       const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); el.classList.remove('hudDrag');
@@ -169,7 +208,7 @@ body.sim .hudSpd.on{display:block}
     for (let i = 0; i < trail.length; i++) { const [X, Y] = px(trail[i][0], trail[i][1]); x.fillStyle = `rgba(184,245,208,${.15 + .5 * i / trail.length})`; x.fillRect(X - 1, Y - 1, 2, 2); }
     const [X, Y] = px(P.ay, P.ax), g = Math.hypot(P.ay, P.ax) / G;
     x.fillStyle = g > lim * .95 ? '#e5484d' : '#b8f5d0'; x.beginPath(); x.arc(X, Y, 4.5, 0, Math.PI * 2); x.fill();
-    label(x, '加速', cx, 11, 'center'); label(x, `${fx(g, 2)}G`, 4, s - 4, 'left', '#fff'); label(x, `目安${fx(lim, 1)}`, s - 4, s - 4, 'right', '#e9951c');
+    label(x, '加速', cx, 11, 'center'); label(x, `${fx(g, 2)}G`, 4, s - 4, 'left', '#fff'); if (s >= 70) label(x, `目安${fx(lim, 1)}`, s - 4, s - 4, 'right', '#e9951c');
   }
   function drawTire(P, S) {
     const s = S, c = cvs.ov_tire, x = prep(c, s, s), r = s * .17;
@@ -191,13 +230,23 @@ body.sim .hudSpd.on{display:block}
   }
   // ---- 数値ウィンドウ ----
   let last = null, lastT = 0;
+  // 計器欄の1段目：速度を大きく、計測中のタイム（なければ経過時間）、比較車との差
+  const TOP = ['v', 'lap', 'cmp'], N = Object.fromEntries(NUM.map(x => [x[0], x[2]]));
+  function top(c) {
+    const g = c.ghost, a = [];
+    if (on('v')) a.push(`<div class="hdV"><b>${fx(c.P.u * 3.6)}</b><small>km/h</small></div>`);
+    if (on('lap')) { const l = N.lap(c); a.push(`<div class="hdL"><small>${l == null ? '時間' : '計測'}</small><b>${l ?? N.t(c)}</b></div>`); }
+    if (on('cmp') && g) { const d = c.run.sAlong && g.sAlong ? c.run.sAlong() - g.sAlong() : null; a.push(`<div class="hdC"><small>比較車 ${fx(g.P.u * 3.6)} km/h</small><b>${d == null ? '—' : `${d >= 0 ? '前' : '後'} ${fx(Math.abs(d))} m`}</b></div>`); }
+    const h = a.join(''); if (h !== dTop._h) { dTop.innerHTML = h; dTop._h = h; }
+  }
   function nums(c) {
     const rows = [];
     for (const [k, n, f] of NUM) {
-      if (!on(k)) continue; let v; try { v = f(c); } catch (e) { v = null; } if (v == null) continue;
+      if (!on(k) || (docked && TOP.includes(k))) continue; let v; try { v = f(c); } catch (e) { v = null; } if (v == null) continue;
       if (typeof v === 'object') rows.push(`<dt>${n}</dt><dd class="q">${v.q.map((q, i) => `<span class="${v.hot[i] ? 'hot' : ''}"><small>${WN[i]}</small> ${q}</span>`).join('')}</dd>`);
       else rows.push(`<dt>${n}</dt><dd>${v}</dd>`);
     }
+    if (docked) { const h = rows.join(''); if (h !== last) { dN.innerHTML = h; last = h; } top(c); return; }
     const h = rows.join('') || '<dt></dt><dd class="empty">「表示 ▾」で項目を選べます</dd>';
     if (h !== last) { dl.innerHTML = h; last = h; }
   }
@@ -208,10 +257,10 @@ body.sim .hudSpd.on{display:block}
     frame(ctx) {
       const P = ctx.run.P;
       trail.push([P.ay, P.ax]); if (trail.length > 90) trail.shift();
-      const S = small() ? 76 : 118;
+      const S = docked ? dashSize() : small() ? 76 : 118;
       if (on('ov_steer')) drawSteer(P, S); if (on('ov_gg')) drawGG(P, S, ctx); if (on('ov_tire')) drawTire(P, S); if (on('ov_pedal')) drawPedal(P, S);
-      if (on('ov_spd')) { const t = `${fx(P.u * 3.6)}<small>km/h</small>`; if (spd._t !== t) { spd.innerHTML = t; spd._t = t; } }
-      const now = performance.now(); if (now - lastT > 120) { lastT = now; nums({ ...ctx, P, wheelDeg }); lift(); }
+      if (!docked && on('ov_spd')) { const t = `${fx(P.u * 3.6)}<small>km/h</small>`; if (spd._t !== t) { spd.innerHTML = t; spd._t = t; } }
+      const now = performance.now(); if (now - lastT > 120) { lastT = now; nums({ ...ctx, P, wheelDeg }); if (!docked) lift(); }
     },
   };
 }
