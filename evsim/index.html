@@ -907,7 +907,7 @@ function runSpec(){return simKind==='course'?{course:$('#sCourse').value,esc:$('
 
 // ---- 実コースの3D（路面・路肩・お手本ライン・コントロールライン） ----
 const courseG=new THREE.Group();courseG.visible=false;scene.add(courseG);
-function buildCourse(T,path){disposeG(courseG);buildCourse.path=path;buildCourse.lv=look.level();
+function buildCourse(T,path){disposeG(courseG);buildCourse.path=path;buildCourse.lv=look.level()+look.opt.scn;
  buildScenery(T,path,courseG,look.L)}
 // 比較する車（半透明の車体）
 const ghostG=new THREE.Group();ghostG.visible=false;scene.add(ghostG);
@@ -1025,14 +1025,14 @@ const runTitle=(spec,GS)=>`${PRESETS[S.cls]?.s||'この車'}${GS?'と比較車':
 async function startSim(){if(simOn||prep.busy())return false;sndInit();tc.detach();const spec=runSpec(),S0=JSON.parse(JSON.stringify(S)),GS=cmpSpec();let R=null,RG=null;
  loading.text(runTitle(spec,GS)+' の準備','同じ車とコースなら、次からは短くなります。');
  const steps=[{k:'line',n:'走り方を計画して、車を置く',f(){R=createRun(S0,spec);R.spec=spec;R.d=massProps(S,+$('#sV').value||60);if(GS){RG=createRun(GS,spec);RG.d=massProps(GS);RG.spec=spec}}}];
- const scene1=()=>{if(R.T&&(buildCourse.path!==R.path||buildCourse.lv!==look.level()))buildCourse(R.T,R.path)},ck=spec.course&&sceneKey(spec,S0);
+ const scene1=()=>{if(R.T&&(buildCourse.path!==R.path||buildCourse.lv!==look.level()+look.opt.scn))buildCourse(R.T,R.path)},ck=spec.course&&sceneKey(spec,S0);
  if(ck&&ck!==startSim.ck)steps.push({k:'scene',n:'コースの景色を作る',f(){scene1();startSim.ck=ck}});
  steps.push({k:'draw',n:'最初の1枚を描く',async f(){loading.lock();await Promise.all([needBody(S.cls),GS&&needBody(GS.cls)]);scene1();run=R;ghost=RG;if(ghost)buildGhost(GS);beginRun();preDraw();await look.compile(cam);look.render(cam)}});
  try{if(!await prep.prepare([{S:S0},...(GS?[{S:GS}]:[])],spec,steps,loading))return toast('準備を中止しました'),false}
  catch(e){if(simOn)stopSim();toast('準備の途中で止まりました：'+e.message);console.error(e);return false}
  simLast=performance.now();return true}
 // 景色を作り直すかの見込み（一覧に出すかどうかだけ。実際に作るかは scene1 がラインの実物を見て決める）
-const sceneKey=(spec,s)=>{const c=COURSES.find(c=>c.id===spec.course);return [c.track,c.line,look.level(),s.veh.Wd,s.veh.lineMrg].join()};
+const sceneKey=(spec,s)=>{const c=COURSES.find(c=>c.id===spec.course);return [c.track,c.line,look.level(),look.opt.scn,s.veh.Wd,s.veh.lineMrg].join()};
 function beginRun(){ghostG.visible=!!ghost;
  hud.start();
  simOn=true;simT=0;hist2=[];rec2={minT:{s:Infinity},gmin:Infinity,hits:new Set()};lastRes=null;
