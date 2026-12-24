@@ -110,20 +110,36 @@ const CAL = new Map();
 //  refAy(u)：線図の横の限界（μ そのまま）。速度を保てない車（出力不足）もあるので、その時点の速度での比 ay/refAy(u) の最大を使う
 // 2026-12-12：覚えておく鍵に muScale（限界 1.0・お手本 0.92）を入れた。以前は入っておらず、同じ車で お手本→限界 の順に走らせると限界でも
 //  お手本の線図で測った補正を使い回していた（岡山の限界が走らせる順番で 0.1 s ほど変わった）
+const latKey = (S, tag) => JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0, tag]);
+// 先に別スレッドで済ませた試験の結果（js/prep.js、2026-12-23）。ここに無い車速はその場で計算するので、結果はどちらでも同じ
+export const LAT_PRE = new Map();
+export const latTestKey = (S, tag, V) => latKey(S, tag) + '|' + V;
+// latCal がこれから行う試験の車速の一覧。覚えてあれば null
+export function latTodo(S, VMAX, tag = 1) {
+  if (CAL.has(latKey(S, tag))) return null;
+  const L = []; for (const kmh of LAT_KMH) { const V = Math.min(kmh / 3.6, VMAX * .9); if (L.length && V <= L.at(-1) + 1) continue; L.push(V); } return L;
+}
+const LAT_KMH = [40, 90, 160];
+// 車速 V での試験1回。最大の横G の比 best と、そのときの時刻 tb（＝舵角 °）
+export function latTest(S, V, refAy) {
+  const P = createVehicle(S, { esc: false }); place(P, 0, 0, 0, V);
+  let best = 0, tb = 0, t = 0; const dt = .0005, dCap = latCap(S);   // 2026-12-12：20° より大きく切れる車は最大舵角まで
+  while (t < dCap + 2) {
+    const e = V - P.u, o = { thr: Math.max(0, Math.min(1, e * .8)), brk: e < -.3 ? Math.min(.3, -e * .2) : 0, delta: Math.min(t, dCap) * DEG };
+    step(P, dt, o); t += dt;
+    if (t > 1 && P.u > V * .7) { const k = Math.abs(P.ay) / Math.max(refAy(P.u), 1e-3); if (k > best) { best = k; tb = t; } }
+    if (Math.abs(Math.atan2(P.vv, P.u)) > .3 || (best > .3 && t - tb > 2)) break;   // 横G が2秒増えなければ打ち切り
+  }
+  return { best, tb };
+}
+const latCap = S => S.veh.latCalSteer === 'old' ? 20 : Math.max(20, dcMax(S.veh) / DEG);
 export function latCal(S, VMAX, refAy, tag = 1) {
-  const key = JSON.stringify([S.veh, S.comps.map(c => c.vis ? [c.m, c.x, c.y, c.z, c.cat] : 0), S.ice || 0, tag]);
+  const key = latKey(S, tag);
   if (CAL.has(key)) return CAL.get(key).map(c => ({ ...c }));
-  const out = [];
-  for (const kmh of [40, 90, 160]) {
+  const out = [], dStop = dcMax(S.veh) / DEG, dCap = latCap(S);
+  for (const kmh of LAT_KMH) {
     const V = Math.min(kmh / 3.6, VMAX * .9); if (out.length && V <= out.at(-1).u + 1) continue;
-    const P = createVehicle(S, { esc: false }); place(P, 0, 0, 0, V);
-    let best = 0, tb = 0, t = 0; const dt = .0005, dStop = dcMax(S.veh) / DEG, dCap = S.veh.latCalSteer === 'old' ? 20 : Math.max(20, dStop);   // 2026-12-12：20° より大きく切れる車は最大舵角まで
-    while (t < dCap + 2) {
-      const e = V - P.u, o = { thr: Math.max(0, Math.min(1, e * .8)), brk: e < -.3 ? Math.min(.3, -e * .2) : 0, delta: Math.min(t, dCap) * DEG };
-      step(P, dt, o); t += dt;
-      if (t > 1 && P.u > V * .7) { const k = Math.abs(P.ay) / Math.max(refAy(P.u), 1e-3); if (k > best) { best = k; tb = t; } }
-      if (Math.abs(Math.atan2(P.vv, P.u)) > .3 || (best > .3 && t - tb > 2)) break;   // 横G が2秒増えなければ打ち切り
-    }
+    const pk = key + '|' + V, { best, tb } = LAT_PRE.get(pk) || latTest(S, V, refAy); LAT_PRE.delete(pk);
     // 2026-12-12：横G が車の最大舵角に着いたところで最大になったときは、タイヤの限界ではなく
     //  切れ角の限界（40 km/h で小さい半径を回ろうとしたため）。実際のコーナーの半径とは関係ないので使わない（グリップの大きい F2004・GT3 で
     //  低速の横の限界が 4割・2割 低く出ていた）。v.latCalSteer＝'old' で従来

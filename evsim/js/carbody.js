@@ -53,8 +53,16 @@ const SH = {
     belt: [[0, 395], [.05, 590], [.12, 760], [.21, 815], [.32, 775], [.5, 790], [.68, 860], [.78, 895], [.9, 880], [1, 790]] },
 };
 SH.m3awd = { ...SH.m3, wheel: 'multi' };
-const LIKE = { nvan: 'kei', nvane: 'kei', vitz: 'std' };   // 合流の試し：専用の形がまだない車は近い形で代用（要作成）
-const shapeOf = cls => SH[cls] || SH[LIKE[cls]] || SH.std;
+// 2026-12-23：代用だった車の専用の形
+const BOXW = [[0, .83], [.012, .9], [.04, .95], [.09, .98], [.16, 1], [.9, 1], [.965, .985], [.988, .965], [1, .93]];
+SH.nvan = { H: 1945, gh: .9, wid: BOXW, cab: [.135, .272, 2, 2], dlo: [.185, .955], doors: [.205, .5, .8], slide: 1, wheel: 'disc', clad: 0, rl: 'tall', fl: 'round', sw: 80, hatch: 1, band: 1, beads: [470, 560, 650],
+  top: [[0, 790], [.012, 900], [.05, 1000], [.135, 1085], [.272, 1795], [.33, 1900], [.45, 1940], [.6, 1945], [.9, 1938], [.975, 1905], [1, 1820]], belt: [[0, 780], [.05, 945], [.14, 1035], [.5, 1065], [1, 1070]] };
+SH.nvane = { ...SH.nvan, H: 1950, band: 2, beads: [] };
+SH.vitz = { H: 1485, gh: .77, cab: [.2, .385, .865, .962], dlo: [.255, .885], doors: [.265, .535, .765], wheel: 'five', clad: 0, rl: 'tall', fl: 'drop', sw: 165, mouth: 0, smile: 1, spoil: 2, kick: .5,
+  wid: [[0, .74], [.012, .82], [.04, .905], [.09, .965], [.17, 1], [.84, 1], [.93, .965], [.975, .915], [1, .83]],
+  top: [[0, 640], [.015, 735], [.06, 840], [.13, 920], [.2, 985], [.385, 1412], [.45, 1468], [.55, 1485], [.77, 1450], [.865, 1385], [.962, 1040], [.985, 985], [1, 890]],
+  belt: [[0, 630], [.05, 790], [.14, 890], [.28, 935], [.6, 965], [.88, 1005], [.965, 990], [1, 880]] };
+const shapeOf = cls => SH[cls] || SH.std;
 
 // ---------- 断面 ----------
 function makeShape(v, sh, q) {
@@ -171,11 +179,12 @@ function paintAll(S, paint, hi) {
   cut([PX(X(ds[0]), at(ds[0]).sill + 62), PX(Math.min(X(ds.at(-1)), v.L - ra - 58), at(.6).sill + 62)]);
   for (let i = 1; i < ds.length; i++) { const xh = X(ds[i]) - 235, zh = at(ds[i]).zb - (sh.race ? 60 : 92), [px, py] = PX(xh, zh), rr = x => x.roundRect(px, py, 175 * mm, 24 / Z * sz, 6 * K);
     side.line(rr, soft, 5 * mm); side.c.fillStyle = 'rgba(0,0,0,.16)'; side.c.beginPath(); rr(side.c); side.c.fill(); }
+  for (const z of sh.beads || []) { const P = [PX(ra + 90, z), PX(X(sh.doors.at(-1)) - 20, z)]; side.line(open(P), 'rgba(0,0,0,.3)', 7 * mm); side.line(open(P.map(([a, b]) => [a, b + 6 * mm])), 'rgba(255,255,255,.5)', 5 * mm); }
   if (sh.slide) cut([PX(X(ds[1]), 720 * kz), PX(X(.955), 720 * kz)]);
   // 前フェンダーとバンパーの境目
   { const s = Math.max(.02, (v.fo - ra) / OL * .55); cut([PX(X(s), lampF ? lampF.z2[0] - 8 : at(s).zb - 120), PX(v.L * 0 - ra - 4, v.tr + 80)]); cut([PX(v.L + ra + 6, v.tr + 90), PX(X(.985), at(.97).zb - 210)]); }
   // 充電口・側方の開口
-  if (v.pt !== 'ice' && !sh.race) { const [px, py] = PX(v.L + ra * .25, at(.9).zb - 115); side.line(x => x.roundRect(px, py, 150 * mm, 120 / Z * sz, 14 * K), seam, 3 * mm, .8); }
+  if (v.pt !== 'ice' && !sh.race && sh.band !== 2) { const [px, py] = PX(v.L + ra * .25, at(.9).zb - 115); side.line(x => x.roundRect(px, py, 150 * mm, 120 / Z * sz, 14 * K), seam, 3 * mm, .8); }
   if (sh.race || cls86(sh)) side.fill(poly([PX(ra + 45, v.tr + 170), PX(ra + 185, v.tr + 190), PX(ra + 120, v.tr + 40), PX(ra + 45, v.tr + 20)]), TRIM, .6, 0);
   if (sh.race) { side.fill(poly([PX(X(.33), 610), PX(X(.8), 760), PX(X(.8), 700), PX(X(.33), 480)]), '#15171a', .4, 0); side.fill(x => { const [cx, cy] = PX(X(.47), 560); x.ellipse(cx, cy, 170 * mm, 170 / Z * sz, 0, 0, 7); }, '#f4f4f2', .45, 0);
     side.c.fillStyle = '#111'; side.c.font = `700 ${230 * mm}px "Space Grotesk",Arial,sans-serif`; side.c.textAlign = 'center'; side.c.textBaseline = 'middle'; }
@@ -204,6 +213,9 @@ function paintAll(S, paint, hi) {
     if (sh.mouth) { quad(F, pf, [[-w * .62, zq(.12)], [w * .62, zq(.12)], [w * .5, zq(.52)], [-w * .5, zq(.52)]], '#090a0b', .75, 0); both(g => quad(F, pf, [[g * w * .72, zq(.14)], [g * w * .97, zq(.16)], [g * w * .97, zq(.42)], [g * w * .8, zq(.42)]], '#090a0b', .75, 0)); for (let i = 1; i < 6; i++) F.line(open([pf(-w * .56, zq(.12 + i * .065)), pf(w * .56, zq(.12 + i * .065))]), '#26292c', 3 * K); }
     else if (sh.grille) { quad(F, pf, [[-w * .4, zq(.42)], [w * .4, zq(.42)], [w * .47, zq(.86)], [-w * .47, zq(.86)]], '#b9bdc0', .2, .9); quad(F, pf, [[-w * .38, zq(.44)], [w * .38, zq(.44)], [w * .45, zq(.84)], [-w * .45, zq(.84)]], '#0a0b0c', .5, 0); for (let i = 1; i < 14; i++) F.line(open([pf(w * (-.4 + i * .058), zq(.45)), pf(w * (-.45 + i * .065), zq(.83))]), '#5c6165', 2.5 * K); quad(F, pf, [[-w * .85, zq(.08)], [w * .85, zq(.08)], [w * .7, zq(.28)], [-w * .7, zq(.28)]], '#0a0b0c', .7, 0); }
     else { quad(F, pf, [[-w * .66, zq(.07)], [w * .66, zq(.07)], [w * .56, zq(.3)], [-w * .56, zq(.3)]], '#0b0c0d', .75, 0); if (sh.clad) quad(F, pf, [[-w * 1.2, zq(-.1)], [w * 1.2, zq(-.1)], [w * 1.2, zq(.07)], [-w * 1.2, zq(.07)]], css(sh.cladc || 0x1a1b1d), .7, 0); if (sh.fl === 'pixel') quad(F, pf, [[-w * .97, zq(.62)], [w * .97, zq(.62)], [w * .95, zq(.86)], [-w * .95, zq(.86)]], '#0b0c0e', .25, 0); }
+    if (sh.band && lampF) { const a = lampF.z0[0] - 6, b = lampF.z0[1] + 6; quad(F, pf, [[-lampF.y0 - 20, a], [lampF.y0 + 20, a], [lampF.y0 + 20, b], [-lampF.y0 - 20, b]], '#17191b', .5, 0); if (sh.band === 1) for (let i = 1; i < 5; i++) F.line(open([pf(-lampF.y0, lerp(a, b, i / 5)), pf(lampF.y0, lerp(a, b, i / 5))]), '#3a3e42', 3 * K);
+      else for (const g of [-1, 1]) F.line(x => { const [px, py] = pf(g * 130 - 95, b - 14), [qx, qy] = pf(g * 130 + 95, a + 14); x.roundRect(px, py, qx - px, qy - py, 8 * K); }, '#4a4f53', 3 * K); }   // 2＝正面に充電口のふた
+    if (sh.smile) { quad(F, pf, [[-w * .36, zq(.6)], [w * .36, zq(.6)], [w * .3, zq(.72)], [-w * .3, zq(.72)]], '#0a0b0c', .6, 0); F.line(open([pf(-w * .36, zq(.6)), pf(w * .36, zq(.6))]), '#9ba0a4', 4 * K); }
     if (sh.lip) quad(F, pf, [[-w * 1.1, zq(.0)], [w * 1.1, zq(.0)], [w * 1.1, zq(.035)], [-w * 1.1, zq(.035)]], css(sh.lip), .45, 0);
     if (lampF) both(g => { const L = lampF, P = [[L.y0, L.z0[0]], [w * 1.13, L.z1[0]], [w * 1.13, L.z1[1]], [L.y0, L.z0[1]]].map(([y, z]) => [g * y, z]); quad(F, pf, P, '#23272b', .08, .1, '#30363a');
       if (sh.fl === 'pixel') for (const i of [0, 1]) quad(F, pf, [[g * (L.y0 + 60 + i * 120), L.z0[0] + 14], [g * (L.y0 + 150 + i * 120), L.z0[0] + 14], [g * (L.y0 + 150 + i * 120), L.z0[1] - 14], [g * (L.y0 + 60 + i * 120), L.z0[1] - 14]], LAMP, .1, 0, '#fff');
@@ -225,7 +237,7 @@ function paintAll(S, paint, hi) {
 const cls86 = sh => sh.mouth && !sh.race;
 // ライトの位置は肩の線から下げて決める（z1＝角、z2＝横に回り込んだ先、いずれも [下, 上]）
 function LAMPF(S) {
-  const k = S.sh.fl, f = S.at(0), w = f.w, [y0, h0, h1, h2, xl, dn, d0] = { slim: [.5, 46, 62, 26, 230, 34, 12], pixel: [.42, 74, 74, 60, 110, 40, 0], round: [.54, 118, 124, 60, 160, 36, 8], sedan: [.55, 70, 92, 34, 250, 34, 14], tear: [.55, 50, 84, 22, 250, 32, 22], sport: [.55, 52, 92, 22, 270, 32, 24] }[k];
+  const k = S.sh.fl, f = S.at(0), w = f.w, [y0, h0, h1, h2, xl, dn, d0] = { slim: [.5, 46, 62, 26, 230, 34, 12], pixel: [.42, 74, 74, 60, 110, 40, 0], round: [.54, 118, 124, 60, 160, 36, 8], sedan: [.55, 70, 92, 34, 250, 34, 14], tear: [.55, 50, 84, 22, 250, 32, 22], sport: [.55, 52, 92, 22, 270, 32, 24], drop: [.5, 92, 128, 40, 330, 26, 22] }[k];
   const b1 = f.zb - dn, b2 = S.at(xl / S.v.OL).zb - dn - 12; return { y0: w * y0, z0: [b1 - d0 - h0, b1 - d0], z1: [b1 - h1, b1], z2: [b2 - h2, b2], xl };
 }
 function LAMPR(S) {
@@ -239,19 +251,19 @@ function geo(pos, uv, idx) { const g = new THREE.BufferGeometry(); g.setAttribut
 function buildSkin(S, T, n) {
   const { v, x0, W } = S, wp = warp(S), xs = stations(S, n), secs = xs.map(x => { const r = S.at((x - x0) / v.OL); return { r, ...section(S, r) }; }), M = secs[0].P.length, iD = secs[0].iD, iC = secs[0].iC;
   // まず1枚の面として法線を求め、絵の向きごとに分ける
-  const pos = [], grid = [-1, 1].map(sg => secs.map((q, i) => q.P.map(([y, z]) => { pos.push(m(wp(xs[i], y, z)), m(z), -m(sg * y)); return pos.length / 3 - 1; })));
+  const pos = [], rx = [], grid = [-1, 1].map(sg => secs.map((q, i) => q.P.map(([y, z]) => { pos.push(m(wp(xs[i], y, z)), m(z), -m(sg * y)); rx.push(xs[i]); return pos.length / 3 - 1; })));
   for (let i = 0; i < xs.length; i++) grid[1][i][0] = grid[0][i][0];
   const quads = { side: [], top: [], front: [], rear: [] };
   grid.forEach((G, k) => { for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < M - 1; j++) { const a = G[i][j], b = G[i][j + 1], c = G[i + 1][j], d = G[i + 1][j + 1];
     const top = j < iC || (j < iD && Math.min(secs[i].r.g, secs[i + 1].r.g) < .25); quads[top ? 'top' : 'side'].push(...(k ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); } });
   // 前後の面：左右の同じ高さの点を横に結ぶ
   const NL = 28; for (const [e, key] of [[0, 'front'], [xs.length - 1, 'rear']]) {
-    const rows = []; for (let j = 0; j < M; j++) { const [y, z] = secs[e].P[j]; if (!j) { rows.push(Array(NL + 1).fill(grid[0][e][0])); continue; } const row = [grid[0][e][j]]; for (let k = 1; k < NL; k++) { const yy = -y + 2 * y * k / NL; pos.push(m(wp(xs[e], yy, z)), m(z), -m(yy)); row.push(pos.length / 3 - 1); } row.push(grid[1][e][j]); rows.push(row); }
+    const rows = []; for (let j = 0; j < M; j++) { const [y, z] = secs[e].P[j]; if (!j) { rows.push(Array(NL + 1).fill(grid[0][e][0])); continue; } const row = [grid[0][e][j]]; for (let k = 1; k < NL; k++) { const yy = -y + 2 * y * k / NL; pos.push(m(wp(xs[e], yy, z)), m(z), -m(yy)); rx.push(xs[e]); row.push(pos.length / 3 - 1); } row.push(grid[1][e][j]); rows.push(row); }
     for (let j = 0; j < M - 1; j++) for (let k = 0; k < NL; k++) { const a = rows[j][k], b = rows[j][k + 1], c = rows[j + 1][k], d = rows[j + 1][k + 1]; quads[key].push(...(e ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); } }
   const all = geo(pos, new Array(pos.length / 3 * 2).fill(0), Object.values(quads).flat()); all.computeVertexNormals(); const nor = all.attributes.normal.array, out = {};
   const uvOf = { side: (x, y, z) => [(x - x0) / v.OL, z / T.Z], top: (x, y) => [(x - x0) / v.OL, 1 - Math.abs(y) / (W * 1.04)], front: (x, y, z) => { const p = T.uvF(y, z); return [p[0] / T.fz, 1 - p[1] / (T.fz / 2)]; }, rear: (x, y, z) => { const p = T.uvB(y, z); return [p[0] / T.fz, 1 - p[1] / (T.fz / 2)]; } };
-  for (const key in quads) { const map = new Map(), P = [], U = [], Nn = [], I = []; for (const q of quads[key]) { let k = map.get(q); if (k === undefined) { k = map.size; map.set(q, k); const x = pos[q * 3] * 1000, z = pos[q * 3 + 1] * 1000, y = -pos[q * 3 + 2] * 1000; P.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); Nn.push(nor[q * 3], nor[q * 3 + 1], nor[q * 3 + 2]);
-      // 端の近くは丸めでずれた分を戻して絵を合わせる
+  for (const key in quads) { const map = new Map(), P = [], U = [], Nn = [], I = []; for (const q of quads[key]) { let k = map.get(q); if (k === undefined) { k = map.size; map.set(q, k); const x = rx[q], z = pos[q * 3 + 1] * 1000, y = -pos[q * 3 + 2] * 1000; P.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); Nn.push(nor[q * 3], nor[q * 3 + 1], nor[q * 3 + 2]);
+      // 横と上の絵は、端を丸める前の x で貼る（丸めたあとの x だと、ライトの回り込みや合わせ目が最大 20 cm ずれて切れる。2026-12-23）
       U.push(...uvOf[key](x, y, z)); } I.push(k); } const g = geo(P, U, I); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); out[key] = g; }
   return { g: out, wp };
 }
@@ -267,7 +279,7 @@ const cache = new Map();
 export function buildBody(cls, v, paint, hi = true) {
   const key = [cls, paint, hi, v.L, v.fo, v.OL, v.Wd, v.Ht, v.gc, v.tr, v.tw, v.T, v.pt].join();
   let C = cache.get(key);
-  if (!C) { C = (cls === 'fe3' || cls === 'f2004') ? formula(v, paint, hi) : road(cls, v, paint, hi); cache.set(key, C); if (cache.size > 4) { const k = cache.keys().next().value, o = cache.get(k); cache.delete(k); for (const p of o.parts) { p.g.dispose(); for (const t of Object.values(p.t || {})) t?.dispose?.(); } } }
+  if (!C) { C = (cls === 'fe3' || cls === 'f2004') ? formula(v, paint, hi, cls === 'f2004') : road(cls, v, paint, hi); cache.set(key, C); if (cache.size > 4) { const k = cache.keys().next().value, o = cache.get(k); cache.delete(k); for (const p of o.parts) { p.g.dispose(); for (const t of Object.values(p.t || {})) t?.dispose?.(); } } }
   const group = new THREE.Group(), mats = [], solidOnly = [];
   for (const p of C.parts) {
     const o = { side: THREE.DoubleSide, transparent: true, ...p.m }, mat = hi && p.coat ? new THREE.MeshPhysicalMaterial({ ...o, clearcoat: 1, clearcoatRoughness: .04 }) : new THREE.MeshStandardMaterial(o);
@@ -293,43 +305,59 @@ function road(cls, v, paint, hi) {
   // 屋根のアンテナ（ひれ）
   if (!sh.race && !sh.hatch) { const s = Math.min(sh.cab[2], .84) - .02, r = at(s); P.push(ell(r.x, 0, r.zt + 2, 150, 36, 74, 14)); }
   if (sh.hatch) { const r = at(.985); P.push(wing(r.x - 60, r.zt - 34, 130, r.yr * 1.55, 14, -.1)); }
-  if (sh.spoil || cls === 'std' || cls === 'atto3') { const r = at(sh.cab[2] - .012); P.push(wing(r.x - 20, r.zt - 24, sh.spoil ? 230 : 170, r.yr * 1.42, 13, -.2)); if (sh.spoil) D.push(wing(r.x + 150, r.zt - 92, 90, r.yr * 1.36, 9, -.1)); }
-  if (sh.duck) { const r = at(.955); P.push(wing(r.x - 30, r.zt + 2, 150, r.w * 1.5, 14, .22)); }
+  if (sh.spoil || cls === 'std' || cls === 'atto3') { const r = at(sh.cab[2] - .012); P.push(wing(r.x - 20, r.zt - 24, sh.spoil === 1 ? 230 : 170, r.yr * 1.42, 13, -.2)); if (sh.spoil === 1) D.push(wing(r.x + 150, r.zt - 92, 90, r.yr * 1.36, 9, -.1)); }
+  if (sh.duck) { const r = at(.955); P.push(wing(r.x - 40, r.zt - 10, 135, r.yr * 1.9, 16, .13)); }
   if (sh.exh) for (const g of [1, -1]) { const r = at(1), c = new THREE.CylinderGeometry(m(48), m(48), m(150), 24, 1, true); c.rotateZ(Math.PI / 2); c.translate(m(r.x - 70), m(r.sill + 25), -g * m(W * (sh.race ? .2 : .6))); D.push(c); }
   if (sh.race) {
     const r = at(.95), wz = Math.min(v.Ht - 25, r.zt + 270); D.push(wing(r.x - 70, wz, 330, v.Wd * .9, 24, .13)); for (const g of [1, -1]) { D.push(box(r.x + 85, g * v.Wd * .45, wz - 20, 390, 10, 190)); D.push(tube([[r.x - 70, g * 330, r.zt - 40], [r.x - 60, g * 330, wz + 30], [r.x + 20, g * 330, wz + 45], [r.x + 60, g * 330, wz + 10]], 11)); }
-    const wf = at(.03).w; D.push(box(-v.fo + 95, 0, v.gc + 12, 330, wf * 2.02, 14)); for (const g of [1, -1]) { D.push(box((ra + v.L - ra) / 2, g * (W * .97), v.gc + 25, v.L - 2 * ra - 30, 90, 26)); for (const dz of [0, 90]) D.push(box(-v.fo + 210 + dz * .4, g * (at(.05).w * .985), 330 + dz, 170, 75, 8, .25)); for (const y of [.18, .4, .6]) D.push(box(r.x + 60, g * W * y, v.gc + 105, 420, 8, 130, .12)); }
+    const wp = sk.wp, zs = v.gc + 12, f0 = at(0), rim = []; for (let k = -12; k <= 12; k++) { const y = f0.w * k / 12; rim.push([wp(-v.fo, y, f0.sill + 40) - 58, y * 1.05]); }
+    { const xe = -ra - 20, we = at(.1).w * 1.0, sh3 = new THREE.Shape(); [[xe, -we], ...rim, [xe, we]].forEach(([x, y], i) => i ? sh3.lineTo(m(x), m(y)) : sh3.moveTo(m(x), m(y))); const g = new THREE.ExtrudeGeometry(sh3, { depth: .014, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, m(zs), 0); D.push(g); } for (const g of [1, -1]) { D.push(box((ra + v.L - ra) / 2, g * (W * .97), v.gc + 25, v.L - 2 * ra - 30, 90, 26)); for (const dz of [0, 95]) { const q = at(.055), z = 330 + dz, y = S.side(q, z); D.push(box(wp(q.x, y, z) + 40, g * (y + 12), z, 190, 95, 8, .22)); } for (const y of [.18, .4, .6]) D.push(box(r.x + 60, g * W * y, v.gc + 105, 420, 8, 130, .12)); }
     D.push(box(r.x + 60, 0, v.gc + 150, 420, W * 1.35, 10, .2));
   }
   parts.push({ g: mergeGeometries(P.map(g => g.index ? g.toNonIndexed() : g)), m: pm, coat: 1 }); parts.push({ g: mergeGeometries(D.map(g => g.index ? g.toNonIndexed() : g)), m: { ...DARK, roughness: .45 } });
   return { parts };
 }
 // フォーミュラ（車輪がむき出しの一人乗り）
-function formula(v, paint, hi) {
-  const kz = v.Ht / 1023, x0 = -v.fo, OL = v.OL, X = s => x0 + s * OL, pm = { color: paint, roughness: .38, metalness: .15 }, CB = { color: 0x15171a, roughness: .4, metalness: .1 }, P = [], D = [], A = [], n = hi ? 120 : 70;
+function formula(v, paint, hi, f1 = false) {   // f1＝2004年ごろの F1（ハロなし・高い吸気口・細く絞った後ろ・3段の後ろ翼）
+  const kz = v.Ht / (f1 ? 959 : 1023), Wh = [], x0 = -v.fo, OL = v.OL, X = s => x0 + s * OL, pm = { color: paint, roughness: .38, metalness: .15 }, CB = { color: 0x15171a, roughness: .4, metalness: .1 }, P = [], D = [], A = [], n = hi ? 120 : 70;
   // 筒の形：[s, 上, 下, 半幅]。角の丸い四角（スーパー楕円）
   const loft = (K, yo = 0, e = 2.8, seg = 40) => { const t = curve(K.map(k => [k[0], k[1]])), b = curve(K.map(k => [k[0], k[2]])), w = curve(K.map(k => [k[0], k[3]])), pos = [], uv = [], idx = [], s0 = K[0][0], s1 = K.at(-1)[0];
     for (let i = 0; i <= n; i++) { const s = lerp(s0, s1, i / n), zt = t(s) * kz, zb = b(s) * kz; for (let j = 0; j <= seg; j++) { const a = j / seg * 2 * Math.PI, c = Math.cos(a), d = Math.sin(a); pos.push(m(X(s)), m((zt + zb) / 2 + (zt - zb) / 2 * Math.sign(d) * Math.abs(d) ** (2 / e)), -m(yo + w(s) * Math.sign(c) * Math.abs(c) ** (2 / e))); uv.push(s, j / seg); } }
     for (let i = 0; i < n; i++) for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j, c = a + seg + 1; idx.push(a, a + 1, c, a + 1, c + 1, c); }
     for (const [i, f] of [[0, 1], [n, 0]]) { const q = pos.length / 3, s = i ? s1 : s0; pos.push(m(X(s)), m((t(s) + b(s)) / 2 * kz), -m(yo)); uv.push(0, 0); for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j; idx.push(...(f ? [q, a + 1, a] : [q, a, a + 1])); } }
     const g = geo(pos, uv, idx); g.computeVertexNormals(); return g; };
+  if (!f1) {
   P.push(loft([[.012, 215, 130, 60], [.05, 285, 135, 105], [.16, 440, 130, 165], [.26, 560, 110, 235], [.33, 610, 100, 300], [.385, 590, 95, 340]], 0));      // 鼻〜前隔壁
   P.push(loft([[.375, 600, 95, 338], [.42, 585, 90, 360], [.5, 590, 90, 360], [.56, 640, 90, 330], [.66, 600, 95, 260], [.8, 470, 105, 185], [.9, 390, 130, 130]], 0));   // 座席〜後ろ
   P.push(loft([[.525, 860, 560, 90], [.545, 985, 560, 125], [.6, 930, 540, 125], [.7, 760, 470, 85], [.84, 520, 380, 40]], 0, 2.4));   // 頭の後ろの吸気口〜背
   for (const g of [1, -1]) P.push(loft([[.4, 420, 110, 60], [.43, 470, 85, 165], [.52, 480, 80, 185], [.64, 420, 80, 170], [.74, 300, 85, 90], [.79, 210, 90, 30]], g * 480, 3.4));   // 横の張り出し
   { const f = new THREE.Shape(); [[.6, 900], [.7, 830], [.86, 700], [.87, 430], [.7, 560], [.6, 700]].forEach(([s, z], i) => i ? f.lineTo(m(X(s)), m(z * kz)) : f.moveTo(m(X(s)), m(z * kz))); const g = new THREE.ExtrudeGeometry(f, { depth: .012, bevelEnabled: false }); g.translate(0, 0, -.006); P.push(g); }
+  } else {
+    P.push(loft([[.005, 250, 165, 55], [.04, 300, 160, 95], [.14, 430, 175, 150], [.25, 545, 165, 205], [.33, 610, 130, 265], [.4, 610, 90, 320]], 0, 2.6));   // 低く長い鼻〜前隔壁
+    P.push(loft([[.39, 612, 80, 318], [.44, 600, 75, 335], [.52, 605, 75, 330], [.58, 640, 75, 300], [.68, 560, 85, 215], [.8, 430, 95, 135], [.93, 340, 120, 85]], 0));   // 座席〜細い後ろ
+    P.push(loft([[.525, 850, 600, 95], [.54, 955, 590, 118], [.575, 950, 560, 122], [.64, 860, 520, 105], [.74, 690, 440, 72], [.86, 470, 360, 38]], 0, 2.3));   // 高い吸気口〜背
+    D.push(ell(X(.527), 0, 865 * kz, 60, 165, 120));
+    for (const g of [1, -1]) {
+      P.push(loft([[.41, 470, 130, 90], [.435, 520, 95, 195], [.52, 510, 75, 215], [.62, 440, 75, 185], [.72, 320, 80, 105], [.8, 220, 90, 40]], g * 455, 3.6));   // 横の張り出し（後ろで強く絞る）
+      D.push(box(X(.408), g * 455, 320 * kz, 24, 330, 250));   // 冷却の入口
+      P.push(loft([[.575, 610, 440, 38], [.6, 625, 430, 55], [.635, 600, 400, 40]], g * 520, 2.2));   // 排熱の煙突
+      P.push(wing(X(.69), 430 * kz, 330, 270, 12, .32).translate(0, 0, -g * m(560)));   // 後輪の前の跳ね上げ
+      { const f = new THREE.Shape(); [[.285, 90], [.29, 330], [.33, 390], [.4, 300], [.41, 80]].forEach(([s, z], i) => i ? f.lineTo(m(X(s)), m(z)) : f.moveTo(m(X(s)), m(z))); const q = new THREE.ExtrudeGeometry(f, { depth: .01, bevelEnabled: false }); q.translate(0, 0, -g * m(430)); D.push(q); }   // 前輪の後ろの整流板
+    }
+  }
   // 座席の穴・ヘルメット・ハロ
   D.push(ell(X(.452), 0, 588 * kz, 720, 520, 44)); const hel = ell(X(.482), 0, 700 * kz, 285, 245, 265, 28), vis = ell(X(.482) - 14, 0, 712 * kz, 270, 236, 100, 24);
-  D.push(tube([[X(.388), 0, 600 * kz], [X(.396), 0, 720 * kz], [X(.408), 0, 815 * kz]], 24)); const hz = 830 * kz; D.push(tube([[X(.545), 235, 760 * kz], [X(.5), 262, hz - 8], [X(.45), 225, hz], [X(.415), 110, hz], [X(.406), 0, hz], [X(.415), -110, hz], [X(.45), -225, hz], [X(.5), -262, hz - 8], [X(.545), -235, 760 * kz]], 25, 70));
+  if (!f1) D.push(tube([[X(.388), 0, 600 * kz], [X(.396), 0, 720 * kz], [X(.408), 0, 815 * kz]], 24)); const hz = 830 * kz; if (!f1) D.push(tube([[X(.545), 235, 760 * kz], [X(.5), 262, hz - 8], [X(.45), 225, hz], [X(.415), 110, hz], [X(.406), 0, hz], [X(.415), -110, hz], [X(.45), -225, hz], [X(.5), -262, hz - 8], [X(.545), -235, 760 * kz]], 25, 70));
   // 前の翼・後ろの翼・床
-  const W = v.Wd; D.push(wing(X(.0), 118, 330, W * .97, 20, .06)); P.push(wing(X(.045), 190, 190, W * .9, 14, .3)); for (const g of [1, -1]) { P.push(box(X(.045), g * W * .485, 165, 430, 12, 150)); D.push(box(X(.05), g * 95, 175, 180, 14, 90)); D.push(box(X(.948), g * W * .29, 650 * kz, 400, 13, 420 * kz)); }
-  P.push(wing(X(.925), 790 * kz, 260, W * .58, 20, .2)); D.push(wing(X(.93), 500 * kz, 170, W * .58, 12, .18));
+  const W = v.Wd; D.push(wing(X(.0), 118, 330, W * .97, 20, .06)); P.push(wing(X(.045), 190, 190, W * .9, 14, .3)); for (const g of [1, -1]) { P.push(box(X(.045), g * W * .485, 165, 430, 12, 150)); D.push(box(X(.05), g * 95, 175, 180, 14, 90)); D.push(box(X(.948), g * W * (f1 ? .275 : .29), (f1 ? 640 : 650) * kz, f1 ? 520 : 400, 13, (f1 ? 600 : 420) * kz)); }
+  if (f1) { Wh.push(wing(X(.905), 800 * kz, 270, W * .55, 22, .16), wing(X(.955), 868 * kz, 170, W * .55, 14, .5)); D.push(wing(X(.93), 420 * kz, 200, W * .55, 14, .2)); }
+  else { P.push(wing(X(.925), 790 * kz, 260, W * .58, 20, .2)); D.push(wing(X(.93), 500 * kz, 170, W * .58, 12, .18)); }
   { const f = new THREE.Shape(); [[.3, 120], [.36, 420], [.42, 700], [.72, 700], [.78, 480], [.97, 430], [.97, -430], [.78, -480], [.72, -700], [.42, -700], [.36, -420], [.3, -120]].forEach(([s, y], i) => i ? f.lineTo(m(X(s)), m(y)) : f.moveTo(m(X(s)), m(y))); const g = new THREE.ExtrudeGeometry(f, { depth: .022, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, m(v.gc + 5), 0); D.push(g); }
   // 腕（サスペンション）とミラー
   for (const [a, yi, zi] of [[0, 205, 400], [v.L, 170, 360]]) for (const g of [1, -1]) { const yo = v.T / 2 - v.tw / 2 + 25; for (const [dx, dz] of [[-190, 0], [190, 0], [-170, -210], [170, -210]]) A.push(tube([[a + dx, g * yi, zi * kz + dz], [a, g * yo, v.tr + (dz ? -110 : 105)]], 11, 2)); A.push(tube([[a + 60, g * yi, zi * kz + 70], [a, g * yo, v.tr - 90]], 9, 2)); }
   for (const g of [1, -1]) { D.push(ell(X(.395), g * 470, 655 * kz, 90, 190, 75)); A.push(tube([[X(.395), g * 300, 560 * kz], [X(.395), g * 440, 640 * kz]], 7, 2)); }
   const M = a => mergeGeometries(a.map(g => g.index ? g.toNonIndexed() : g).map(g => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; }));
-  return { parts: [{ g: M(P), m: pm, coat: 1 }, { g: M(D), m: CB, coat: 1 }, { g: M(A), m: { color: 0x1b1d20, roughness: .5 } }, { g: hel, m: { color: 0xf2f2ee, roughness: .25 }, coat: 1 }, { g: vis, m: { color: 0x0a0c10, roughness: .06 }, coat: 1 }, { g: box(X(.905), 0, 300 * kz, 24, 90, 60), m: { color: 0xff2020, emissive: 0xff1010, emissiveIntensity: .7 } }] };
+  return { parts: [{ g: M(P), m: pm, coat: 1 }, ...(Wh.length ? [{ g: M(Wh), m: { color: 0xeeeeea, roughness: .4 }, coat: 1 }] : []), { g: M(D), m: CB, coat: 1 }, { g: M(A), m: { color: 0x1b1d20, roughness: .5 } }, { g: hel, m: { color: 0xf2f2ee, roughness: .25 }, coat: 1 }, { g: vis, m: { color: 0x0a0c10, roughness: .06 }, coat: 1 }, { g: box(X(.905), 0, 300 * kz, 24, 90, 60), m: { color: 0xff2020, emissive: 0xff1010, emissiveIntensity: .7 } }] };
 }
 
 // ---------- 車輪 ----------
@@ -337,11 +365,11 @@ const WS = { disc: [8, .16, .12], five: [5, .17, .2], ten: [10, .085, .11], mult
 const wc = new Map();
 /** 1輪分。spin＝回る部分、fix＝回らない部分（ブレーキ）。out＝+1/-1（three の z で外側の向き） */
 export function buildWheel(cls, v, out, hi = true) {
-  const st = (cls === 'fe3' || cls === 'f2004') ? 'race' : shapeOf(cls).wheel, R = m(v.tr), W = m(v.tw), key = [st, R, W, hi].join(); let C = wc.get(key);
+  const f1 = cls === 'f2004', st = (cls === 'fe3' || f1) ? 'race' : shapeOf(cls).wheel, R = m(v.tr), W = m(v.tw), key = [st, f1, R, W, hi].join(); let C = wc.get(key);
   if (!C) {
-    const rr = (cls === 'fe3' || cls === 'f2004') || st === 'race' ? .66 : clamp(.6 + (v.tr - 279) / 84 * .09, .58, .7), sg = hi ? 72 : 44, L = (P, s = sg) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r * R, y * W)), s); g.rotateX(Math.PI / 2); return g; }, sh = Math.min(.05, .16 * W / R);
+    const rr = f1 ? .54 : st === 'race' ? .66 : clamp(.6 + (v.tr - 279) / 84 * .09, .58, .7), sg = hi ? 72 : 44, L = (P, s = sg) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r * R, y * W)), s); g.rotateX(Math.PI / 2); return g; }, sh = Math.min(.05, .16 * W / R);
     // タイヤ：側面のふくらみと肩の丸み、溝（黒い帯をわずかに低く）
-    const tp = [[rr, -.44], [rr + .02, -.485], [lerp(rr, 1, .45), -.515], [1 - sh * 1.6, -.485], [1 - sh * .5, -.45], [1 - sh * .08, -.395], [1, -.34]]; if (st !== 'race') for (const y of [-.2, 0, .2]) tp.push([1, y - .03], [.982, y - .024], [.982, y + .024], [1, y + .03]);
+    const tp = [[rr, -.44], [rr + .02, -.485], [lerp(rr, 1, .45), -.515], [1 - sh * 1.6, -.485], [1 - sh * .5, -.45], [1 - sh * .08, -.395], [1, -.34]]; if (st !== 'race' || f1) for (const y of f1 ? [-.21, -.07, .07, .21] : [-.2, 0, .2]) tp.push([1, y - .03], [.982, y - .024], [.982, y + .024], [1, y + .03]);
     tp.push(...tp.slice(0, 7).reverse().map(([r, y]) => [r, -y]));
     const N = WS[st][0], sw = WS[st][1], hw = WS[st][2], Y = WS[st][3], ri = rr * R * .985, zf = .36 * W, sp = [];
     const spoke = (a0, a1) => { const s = new THREE.Shape(), r0 = R * .1, h = hw * R * .5, w = sw * R * .5, c = (r, y, a) => [r * Math.cos(a) - y * Math.sin(a), r * Math.sin(a) + y * Math.cos(a)]; const Pp = [c(r0, -h * .6, a0), c(ri * .55, -w * .8, lerp(a0, a1, .5)), c(ri, -w, a1), c(ri, w, a1), c(ri * .55, w * .8, lerp(a0, a1, .5)), c(r0, h * .6, a0)]; Pp.forEach((p, i) => i ? s.lineTo(...p) : s.moveTo(...p));

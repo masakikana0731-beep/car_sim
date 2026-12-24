@@ -149,7 +149,7 @@ function init() {
   // 車体の見せ方：つくる画面は透過、ほかは塗装から始める。自分で変えたら、その画面では選んだものを保つ
   const bodyPref = {};
   const bodyBtn = b => $(`#bodyM [data-b="${b}"]`);
-  const setBody = vw => { if (body.classList.contains('sim')) return; const g = vw === 'edit' ? 'edit' : 'show', b = bodyBtn(bodyPref[g] || (g === 'edit' ? 'ghost' : 'solid')); if (b && !b.classList.contains('on')) b.click(); };
+  const setBody = vw => { if (body.classList.contains('sim')) return; const g = vw === 'edit' ? 'edit' : 'show', b = bodyBtn(bodyPref[g] || (g === 'edit' ? 'ghost' : 'solid')); if (b) b.click();   /* 同じ表示でも押し直す（部品を隠すかは画面で変わる） */ };
   $('#bodyM').addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.isTrusted && !body.classList.contains('sim')) bodyPref[html.dataset.view === 'edit' ? 'edit' : 'show'] = b.dataset.b; });
 
   // ---- 表示の切り替え ----

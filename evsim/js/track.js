@@ -291,8 +291,13 @@ function buildExt(def, dn) {
   return T;
 }
 let cache = {};
+const trackKey = id => id + ':' + TRACKDATA.v + ':' + TRACKDATA.line + ':' + TRACKDATA.lineP + ':' + (TRACKDATA.lineK0 ?? '') + ':' + (TRACKDATA.lineOuter ?? '');
+// 別スレッドで作ったコースを受け取る・渡す（js/prep.js、2026-12-23）。中身は getTrack が作るものと同じ
+export const peekTrack = id => cache[trackKey(id)] || null;
+export const primeTrack = (id, T) => cache[trackKey(id)] ??= T;
+export const extDef = id => EXT[id.replace(/_dn$/, '')] || null;
 export function getTrack(id) {
-  const ck = id + ':' + TRACKDATA.v + ':' + TRACKDATA.line + ':' + TRACKDATA.lineP + ':' + (TRACKDATA.lineK0 ?? '') + ':' + (TRACKDATA.lineOuter ?? ''), nu = TRACKDATA.v !== 'old';
+  const ck = trackKey(id), nu = TRACKDATA.v !== 'old';
   if (cache[ck]) return cache[ck];
   let T;
   if (id === 'okayama') {
@@ -353,10 +358,14 @@ export const COURSES = [
 //  外側は 半幅＋LINE_GAP.out−縁石、内側は 半幅＋LINE_GAP.in−縁石 より端へ寄らない。縁石＝コースの kerb [m]（道幅データの端より外に使える幅、既定 0）。
 //  以前は車に関係なく外側 1.9 m（内側も 1.9 m：racingLine が内側の値を使っていなかった）。v.lineMrg＝[外, 内] [m] で車ごとに上書き、TRACKDATA.line＝'side'・'old' で固定。道（暗峠など）は従来のまま
 export const LINE_GAP = { out: .2, in: 0 };
+const lineMargin = (T, v) => { const hw = (v.Wd || 1800) / 2000; return Array.isArray(v.lineMrg) ? v.lineMrg : [hw + LINE_GAP.out - T.kerb, hw + LINE_GAP.in - T.kerb]; };
+const lineKey = m => { const mo = Math.round(m[0] * 20) / 20, mi = Math.round(m[1] * 20) / 20; return { mo, mi, key: mo + '/' + mi }; };   // 5 cm 刻みで覚えておく
+// この車幅のラインがもうあるか（js/prep.js）
+export const hasLine = (T, v) => TRACKDATA.line !== 'car' || T.kerb == null || !!T.lines?.[lineKey(lineMargin(T, v)).key];
 export function lineFor(T, v) {
   if (TRACKDATA.line !== 'car' || T.kerb == null) return T.line;
-  const hw = (v.Wd || 1800) / 2000, m = Array.isArray(v.lineMrg) ? v.lineMrg : [hw + LINE_GAP.out - T.kerb, hw + LINE_GAP.in - T.kerb];
-  const mo = Math.round(m[0] * 20) / 20, mi = Math.round(m[1] * 20) / 20, key = mo + '/' + mi;   // 5 cm 刻みで覚えておく
+  const m = lineMargin(T, v);
+  const { mo, mi, key } = lineKey(m);
   T.lines ??= {};
   return T.lines[key] ??= racingLine(T, T.HWa.map(h => Math.max(h - mo, 0)), T.HWa.map(h => Math.max(h - mi, 0)));
 }
