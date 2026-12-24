@@ -145,12 +145,26 @@ function init() {
 
   // 下の帯：再生速度と「走らせる／停止」。どこまでスクロールしても押せる
   const foot = document.createElement('div'); foot.id = 'uiFoot'; foot.hidden = true;
-  foot.innerHTML = `<label>再生速度<select class="inp" id="uiMul"></select></label><button class="btn pri uiGo" id="uiGo">▶ 走らせる</button>`; right.appendChild(foot);
+  foot.innerHTML = `<label>再生速度<select class="inp" id="uiMul"></select></label><button class="btn" id="uiDashBtn" hidden></button><button class="btn pri uiGo" id="uiGo">▶ 走らせる</button>`; right.appendChild(foot);
   // 車体の見せ方：つくる画面は透過、ほかは塗装から始める。自分で変えたら、その画面では選んだものを保つ
   const bodyPref = {};
   const bodyBtn = b => $(`#bodyM [data-b="${b}"]`);
   const setBody = vw => { if (body.classList.contains('sim')) return; const g = vw === 'edit' ? 'edit' : 'show', b = bodyBtn(bodyPref[g] || (g === 'edit' ? 'ghost' : 'solid')); if (b) b.click();   /* 同じ表示でも押し直す（部品を隠すかは画面で変わる） */ };
   $('#bodyM').addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.isTrusted && !body.classList.contains('sim')) bodyPref[html.dataset.view === 'edit' ? 'edit' : 'show'] = b.dataset.b; });
+
+  // 走行中の計器欄（中身は js/hud.js の #hudDash）。走っている間はどのモードでもこれを出し、「設定を見る」で元の中身に替える
+  const dash = $('#hudDash'); if (dash) right.appendChild(dash);
+  let dashOff = false;
+  function dashSync() {
+    const sim = body.classList.contains('sim'), can = sim && dash?.dataset.dock === 'panel', v = can && !dashOff, was = html.classList.contains('uiDash');
+    html.classList.toggle('uiDash', v);
+    const b = $('#uiDashBtn'); b.hidden = !can; b.textContent = v ? '設定を見る' : '計器に戻す';
+    if (v !== was) dispatchEvent(new CustomEvent('hud:dock', { detail: v }));
+    return v !== was;
+  }
+  const dashSet = off => { dashOff = off; if (dashSync()) show(); };
+  $('#uiDashBtn').onclick = () => dashSet(!dashOff);
+  addEventListener('hud:pref', () => dashSet(false));
 
   // ---- 表示の切り替え ----
   let peek = null, lastKeys = '';
@@ -191,7 +205,7 @@ function init() {
       html.dataset.view = vw;
       const kk = ui + m.k + keys.join(); if (kk !== lastKeys) { right.scrollTop = 0; lastKeys = kk; }
     }
-    const footOn = keys.includes('eRun') || keys.includes('drive') || m.k === 'drive';
+    const footOn = keys.includes('eRun') || keys.includes('drive') || m.k === 'drive' || body.classList.contains('sim');   // 走行中はどのモードでも停止を押せる
     foot.hidden = !footOn; html.classList.toggle('uiFootOn', footOn); right.appendChild(foot);
     setBody(vw);
     $('#uiNow').textContent = '今の画面：' + L0.n;
@@ -221,7 +235,7 @@ function init() {
   addEventListener('resize', e => { if (!e.isTrusted || deck.hidden) return; clearTimeout(deck._r); deck._r = setTimeout(() => deckTo(Math.min(subOf[ui + modeObj().k] || 0, deck.children.length - 1)), 120); });
   const setMode = k => { modeOf[ui] = k; peek = null; store(); show(); };
   window.__uiSet = k => { if (!L[k]) return; ui = k; html.dataset.ui = k; peek = null; show(); };
-  bar.onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); };
+  bar.onclick = e => { const b = e.target.closest('[data-mode]'); if (!b) return; dashOff = true; dashSync(); setMode(b.dataset.mode); };
   sub.onclick = e => { const b = e.target.closest('[data-sub]'); if (!b) return; const i = +b.dataset.sub; if (!deck.hidden) { deckTo(i); return; } subOf[ui + modeObj().k] = i; store(); show(); };
   right.addEventListener('click', e => {
     const b = e.target.closest('[data-more]'); if (!b) return; const [k, i] = b.dataset.more.split(':'); const it = MORE[k][1][+i];
@@ -250,7 +264,7 @@ function init() {
   // 走り出したら走る画面へ、走り終えたら（案A）けっかへ
   let wasSim = false, hadRes = false;
   new MutationObserver(() => {
-    const s = body.classList.contains('sim'); if (s === wasSim) return; wasSim = s;
+    const s = body.classList.contains('sim'); if (s === wasSim) return; wasSim = s; dashOff = false; if (dashSync() || !s) show();
     if (!s) setTimeout(() => setBody(html.dataset.view), 0);
     if (s && !deck.hidden && html.dataset.view === 'drive') deckTo(0);   // 走っている間は1枚目（ライブのグラフ）を出す
     if (s) { const m = modeObj(); const vw = peek ? peek.view || m.view : m.view; if (vw === 'edit' || vw === 'lite' || vw === 'none') { if (peek && peek.keys.includes('drive')) return; subOf[ui + lay().drive] = 0; setMode(lay().drive); } }
