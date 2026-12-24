@@ -1,4 +1,4 @@
-# 公開データとの照合（2026-12-23、tools/refcheck.mjs）
+# 公開データとの照合（2026-12-24、tools/refcheck.mjs）
 
 合格 20／20（参考 6 件は数えない）。基準値の出典は validation/data/reference.json。
 

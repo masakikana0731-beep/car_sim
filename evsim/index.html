@@ -317,6 +317,7 @@ import {createRun,tick,summarize,MANEUVERS,STYLES} from './js/run.js';
 import {CYCLES,batteryKwh} from './js/cycles.js';
 import {createHud} from './js/hud.js';
 import {buildBody,buildWheel} from './js/carbody.js';
+import {loadBody,hasBody,meshBody} from './js/body3d.js';
 import {createLook} from './js/look.js';
 import {buildScenery,buildPad,setWet} from './js/scenery.js';
 import {wxOf} from './js/ext.js';
@@ -439,7 +440,10 @@ function buildVehicle(){
 
 // ---------- 車体形状（描画専用。js/carbody.js。計算には使わない） ----------
 let shellMats=[],shellSolid=[];
-function buildShell(v){const b=buildBody(S.cls,v,(PRESETS[S.cls]||PRESETS.std).paint,look.L.body);shellMats=b.mats;shellSolid=b.solidOnly;shellG.add(b.group)}
+// 作り込んだ車体（js/body3d.js）を読み込むまで、読めないとき、「画質」で従来を選んだときは、carbody.js の車体を出す
+const bodyOf=(c,v,hi)=>(look.opt.car!=='off'&&hasBody(c)?meshBody:buildBody)(c,v,(PRESETS[c]||PRESETS.std).paint,hi);
+const needBody=c=>look.opt.car==='off'||hasBody(c)?Promise.resolve():loadBody(c).then(ok=>{if(ok&&c===S.cls){disposeG(shellG);buildShell(S.veh);applyBody()}});
+function buildShell(v){needBody(S.cls);const b=bodyOf(S.cls,v,look.L.body);shellMats=b.mats;shellSolid=b.solidOnly;shellG.add(b.group)}
 let bodyMode='ghost',bodyKeep=null;
 function applyBody(){const solid=bodyMode==='solid';shellG.visible=bodyMode!=='off'&&!imp.obj;impG.visible=bodyMode!=='off';
  for(const m of shellMats){m.opacity=solid?1:.26;m.transparent=!solid;m.depthWrite=solid;m.needsUpdate=true}for(const o of shellSolid)o.visible=solid;shellG.traverse(o=>{if(o.isMesh)o.castShadow=solid});
@@ -904,11 +908,11 @@ function runSpec(){return simKind==='course'?{course:$('#sCourse').value,esc:$('
 
 // ---- 実コースの3D（路面・路肩・お手本ライン・コントロールライン） ----
 const courseG=new THREE.Group();courseG.visible=false;scene.add(courseG);
-function buildCourse(T,path){disposeG(courseG);buildCourse.path=path;buildCourse.lv=look.level();
+function buildCourse(T,path){disposeG(courseG);buildCourse.path=path;buildCourse.lv=look.level()+look.opt.scn;
  buildScenery(T,path,courseG,look.L)}
 // 比較する車（半透明の車体）
 const ghostG=new THREE.Group();ghostG.visible=false;scene.add(ghostG);
-function buildGhost(GS){disposeG(ghostG);const v=GS.veh,b=buildBody(GS.cls,v,(PRESETS[GS.cls]||PRESETS.std).paint,false);
+function buildGhost(GS){disposeG(ghostG);const v=GS.veh,b=bodyOf(GS.cls,v,false);
  for(const m of b.mats){m.opacity=.38;m.transparent=true;m.depthWrite=false}for(const o of b.solidOnly)o.visible=false;b.group.traverse(o=>{o.castShadow=false});ghostG.add(b.group);
  for(const x of[0,v.L])for(const g of[1,-1]){const w=buildWheel(GS.cls,v,g,false),q=new THREE.Group();q.add(...w.spin);q.position.set(m2(x),m2(v.tr),g*m2(v.T)/2);q.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material.transparent=true;o.material.opacity=.4}});ghostG.add(q)}}
 // 路面の高さと勾配（CG位置）。コースの点（約2 m おき）の間は直線でつなぐ（2026-12-24。前は最寄りの点の値をそのまま使い、坂で車が階段状に上下していた）
@@ -1033,14 +1037,14 @@ const runTitle=(spec,GS)=>`${PRESETS[S.cls]?.s||'この車'}${GS?'と比較車':
 async function startSim(){if(simOn||prep.busy())return false;sndInit();tc.detach();const spec=runSpec(),S0=JSON.parse(JSON.stringify(S)),GS=cmpSpec();let R=null,RG=null;
  loading.text(runTitle(spec,GS)+' の準備','同じ車とコースなら、次からは短くなります。');
  const steps=[{k:'line',n:'走り方を計画して、車を置く',f(){R=createRun(S0,spec);R.spec=spec;R.d=massProps(S,+$('#sV').value||60);if(GS){RG=createRun(GS,spec);RG.d=massProps(GS);RG.spec=spec}}}];
- const scene1=()=>{if(R.T&&(buildCourse.path!==R.path||buildCourse.lv!==look.level()))buildCourse(R.T,R.path)},ck=spec.course&&sceneKey(spec,S0);
+ const scene1=()=>{if(R.T&&(buildCourse.path!==R.path||buildCourse.lv!==look.level()+look.opt.scn))buildCourse(R.T,R.path)},ck=spec.course&&sceneKey(spec,S0);
  if(ck&&ck!==startSim.ck)steps.push({k:'scene',n:'コースの景色を作る',f(){scene1();startSim.ck=ck}});
- steps.push({k:'draw',n:'最初の1枚を描く',async f(){loading.lock();scene1();run=R;ghost=RG;if(ghost)buildGhost(GS);beginRun();preDraw();await look.compile(cam);look.render(cam)}});
+ steps.push({k:'draw',n:'最初の1枚を描く',async f(){loading.lock();await Promise.all([needBody(S.cls),GS&&needBody(GS.cls)]);scene1();run=R;ghost=RG;if(ghost)buildGhost(GS);beginRun();preDraw();await look.compile(cam);look.render(cam)}});
  try{if(!await prep.prepare([{S:S0},...(GS?[{S:GS}]:[])],spec,steps,loading))return toast('準備を中止しました'),false}
  catch(e){if(simOn)stopSim();toast('準備の途中で止まりました：'+e.message);console.error(e);return false}
  simLast=performance.now();return true}
 // 景色を作り直すかの見込み（一覧に出すかどうかだけ。実際に作るかは scene1 がラインの実物を見て決める）
-const sceneKey=(spec,s)=>{const c=COURSES.find(c=>c.id===spec.course);return [c.track,c.line,look.level(),s.veh.Wd,s.veh.lineMrg].join()};
+const sceneKey=(spec,s)=>{const c=COURSES.find(c=>c.id===spec.course);return [c.track,c.line,look.level(),look.opt.scn,s.veh.Wd,s.veh.lineMrg].join()};
 function beginRun(){ghostG.visible=!!ghost;
  hud.start();
  simOn=true;simT=0;hist2=[];rec2={minT:{s:Infinity},gmin:Infinity,hits:new Set()};lastRes=null;
