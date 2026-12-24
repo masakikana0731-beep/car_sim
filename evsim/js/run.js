@@ -318,7 +318,7 @@ function courseTiming(R) {
   X.lastI = i;
   // 失敗の判定：コース外へ大きく外れた、またはスピンした
   if (Math.abs(X.off) > T.HWa[X.ti] + 8 || (P.u > 5 && Math.abs(Math.atan2(P.vv, P.u)) > 35 * DEG)) { R.failed = true; R.finished = true; X.timing = false; }
-  if (R.t > 900) { R.failed = true; R.finished = true; }
+  if (R.t > Math.max(900, T.length / 5)) { R.failed = true; R.finished = true; }   // 時間切れ：900 秒か、平均 18 km/h ぶんの長いほう（2026-12-24：10 km を超える峠やマン島で、走り切る前に打ち切られていた）
 }
 // 画面なしで最後まで走らせる
 export function runToEnd(S, spec, tmax = 400) {
