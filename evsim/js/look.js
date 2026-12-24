@@ -15,7 +15,7 @@ const KEY = 'evsim.look.v1', ORDER = ['light', 'std', 'high'];
 const phone = () => matchMedia('(pointer:coarse)').matches || matchMedia('(max-width:900px)').matches;
 
 export function createLook({ renderer, scene, sun, fills, view, ovl, onLevel, isSim }) {
-  let cfg = { q: 'auto', fps: true }; try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
+  let cfg = { q: 'auto', fps: true, car: 'new' }; try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
   if (cfg.q !== 'auto' && !LEVELS[cfg.q]) cfg.q = 'auto';
   let auto = phone() ? 'light' : 'high', forced = null;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
@@ -65,13 +65,13 @@ export function createLook({ renderer, scene, sun, fills, view, ovl, onLevel, is
   const btn = document.createElement('button'); btn.className = 'btn'; btn.id = 'bLook'; btn.textContent = '画質'; btn.title = '描画の細かさと fps の表示'; btn.setAttribute('aria-haspopup', 'true'); ovl.append(btn);
   const tag = document.createElement('div'); tag.id = 'fpsTag'; view.append(tag);
   const pop = document.createElement('div'); pop.id = 'lookPop'; pop.hidden = true; document.body.append(pop);
-  const draw = () => { pop.innerHTML = `<b>画質</b><div class="seg">${[['auto', '自動'], ...ORDER.map(k => [k, LEVELS[k].n])].map(([k, n]) => `<button data-q="${k}" class="${cfg.q === k ? 'on' : ''}">${n}</button>`).join('')}</div><label><input type="checkbox" ${cfg.fps ? 'checked' : ''}>走行中に fps を表示</label><p class="msg" style="margin:4px 0 0">いま：${L().n}。自動は、スマホなら「軽い」、PCなら「高」から始め、遅いときは1段下げます。</p>`; tag.classList.toggle('on', !!cfg.fps); };
-  pop.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { cfg.q = b.dataset.q; if (cfg.q === 'auto') auto = phone() ? 'light' : 'high'; save(); apply(); draw(); } }; pop.onchange = e => { if (e.target.type === 'checkbox') { cfg.fps = e.target.checked; save(); draw(); } };
+  const draw = () => { pop.innerHTML = `<b>画質</b><div class="seg">${[['auto', '自動'], ...ORDER.map(k => [k, LEVELS[k].n])].map(([k, n]) => `<button data-q="${k}" class="${cfg.q === k ? 'on' : ''}">${n}</button>`).join('')}</div><label><input type="checkbox" ${cfg.fps ? 'checked' : ''}>走行中に fps を表示</label><label><input type="checkbox" data-o="car" ${cfg.car !== 'off' ? 'checked' : ''}>作り込んだ車体（外すと従来の車体）</label><p class="msg" style="margin:4px 0 0">いま：${L().n}。自動は、スマホなら「軽い」、PCなら「高」から始め、遅いときは1段下げます。</p>`; tag.classList.toggle('on', !!cfg.fps); };
+  pop.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { cfg.q = b.dataset.q; if (cfg.q === 'auto') auto = phone() ? 'light' : 'high'; save(); apply(); draw(); } }; pop.onchange = e => { const o = e.target.dataset.o; if (o) { cfg[o] = e.target.checked ? 'new' : 'off'; save(); onLevel(L()); draw(); } else if (e.target.type === 'checkbox') { cfg.fps = e.target.checked; save(); draw(); } };
   btn.onclick = e => { e.stopPropagation(); if (!pop.hidden) { pop.hidden = true; return; } draw(); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.top = Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8) + 'px'; pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; };
   addEventListener('pointerdown', e => { if (!e.target.closest('#lookPop,#bLook')) pop.hidden = true; }); draw();
   let n = 0, t0 = 0, slow = 0;
   function tick(now) { if (!isSim() || document.hidden) { n = 0; t0 = now; slow = 0; return; } n++; if (now - t0 < 1000) return; if (now - t0 > 3000) { n = 0; t0 = now; return; } const fps = n * 1000 / (now - t0); tag.textContent = `${fps.toFixed(0)} fps・${L().n}`; n = 0; t0 = now;
     slow = fps < 26 ? slow + 1 : 0; if (cfg.q === 'auto' && !forced && slow >= 4 && auto !== 'light') { auto = ORDER[ORDER.indexOf(auto) - 1]; slow = 0; apply(); } }
   apply(true);
-  return { level, get L() { return L(); }, frame, render, compile, blend, tick, freeTargets, force: q => { forced = q; apply(); } };
+  return { level, opt: cfg, get L() { return L(); }, frame, render, compile, blend, tick, freeTargets, force: q => { forced = q; apply(); } };
 }

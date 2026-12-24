@@ -391,6 +391,7 @@ python -m http.server 8766 --directory evsim
 | ファイル | 役割 |
 |---|---|
 | `js/carbody.js` | 描画専用の車体・車輪（全15車種、すべて専用の形、`buildBody`・`buildWheel`）。CdA などの計算には使わない。形は公表寸法に合わせた近似で、図面ではない |
+| `js/body3d.js`・`js/body3d/*.js` | Blender で作った車体（全15車種、描画専用、2026-12-24）。選んだ車の分だけ読み込み、寸法の変更に合わせて伸縮する。読めないときは `carbody.js` の車体を出す。作り方は `tools/blender/README.md` |
 | `js/look.js` | 光・空・影・画質（自動／軽い／標準／高）・fps 表示・時刻を分けて重ねる描き方（`createLook`） |
 | `js/scenery.js` | コース周り（縁石・白線・ガードレール・木・地面、`buildScenery`）。路面の位置・幅・高さ以外は見た目のための推定 |
 | `js/movie.js` | 走行の動画書き出し（`createMovie`、WebCodecs＋Mediabunny 1.66.5 を CDN から読む。MPL-2.0） |
