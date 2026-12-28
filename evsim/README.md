@@ -395,6 +395,7 @@ python -m http.server 8766 --directory evsim
 | `js/look.js` | 光・空・影・画質（自動／軽い／標準／高）・fps 表示・時刻を分けて重ねる描き方（`createLook`） |
 | `js/scenery.js` | コース周り（縁石・白線・ガードレール・木・地面、`buildScenery`）。路面の位置・幅・高さ以外は見た目のための推定 |
 | `js/nature.js` | 新しい景色の部品（2026-12-24）：色の仕上げ、描いた木（遠くは板1枚、峠の道ぎわは葉の板を立体に並べる）、遠くの山と雲、草地。`look.js` と `scenery.js` から使う。「画質」の「新しい景色」を外すと使わない |
+| `js/shade.js` | 光と影の作り込み（2026-12-28）：木の影、物のきわの陰り（「高」だけ）、車体に映る並木、道ばたの草、路面のむらとひび。`look.js` と `scenery.js` から使う。「画質」の「光と影の作り込み」を外すと使わない |
 | `js/movie.js` | 走行の動画書き出し（`createMovie`、WebCodecs＋Mediabunny 1.66.5 を CDN から読む。MPL-2.0） |
 
 `index.html` の変更箇所（合流用）：import 4行、`look` と `movie` の作成、`buildVehicle` の車輪、`buildShell`、`applyBody`、`buildCourse`、`buildGhost`、`setCam`、`startSim`／`stopSim` の表示切替、`preDraw`／`loop`、`resize`、「動画にする」ボタン、「姿勢の誇張表示」（`#sEx`）の廃止。`js/mobile.js` は「動画」ボタンの追加だけ。変更前の版は `render-ideas/before-2026-12-22/`。
