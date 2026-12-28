@@ -10,7 +10,7 @@ vec3 CustomToneMapping( vec3 color ) { return evGrade( ACESFilmicToneMapping( co
 }
 // 2. 木：1本を板2枚三角形にし、描いた木の絵を貼る。板はいつもカメラを向く
 let TT = null;
-function treeTex() {
+export function treeTex() {
   if (TT) return TT; const R = rng(11), cw = 256, H = 512, cv = document.createElement('canvas'); cv.width = cw * 6; cv.height = H; const x = cv.getContext('2d');
   const dab = (a, b, r, h, s, l) => { x.fillStyle = `hsl(${h} ${s}% ${l}%)`; x.beginPath(); x.ellipse(a, b, r, r * .55, R() * 3.1, 0, 7); x.fill(); };
   const trunk = (cx, w, top) => { const g = x.createLinearGradient(cx - w, 0, cx + w, 0); g.addColorStop(0, '#2b231b'); g.addColorStop(.6, '#5a4a39'); g.addColorStop(1, '#3a3026'); x.fillStyle = g; x.beginPath(); x.moveTo(cx - w, H); x.lineTo(cx - w * .4, top); x.lineTo(cx + w * .4, top); x.lineTo(cx + w, H); x.fill(); };
@@ -53,9 +53,9 @@ export function nearTree(kind) {
 export function nearMat(sunDir) {
   const mt = new THREE.MeshBasicMaterial({ map: treeTex(), alphaTest: .42, side: THREE.DoubleSide });
   mt.onBeforeCompile = s => { s.uniforms.uSun = { value: sunDir };
-    s.vertexShader = 'uniform vec3 uSun;varying float vN;varying float vD;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvN=dot(normalize(mat3(instanceMatrix)*normal),uSun);vD=length(position.xz);');
-    s.fragmentShader = 'varying float vN;varying float vD;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-float lit=clamp(.45+.55*vN,0.,1.);diffuseColor.rgb*=mix(vec3(.95,.98,1.25),vec3(3.3,2.65,2.1),lit)*mix(.55,1.05,smoothstep(.2,2.,vD));diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,.78);`); };
+    s.vertexShader = 'uniform vec3 uSun;varying float vN;varying float vD;varying float vH;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvN=dot(normalize(mat3(instanceMatrix)*normal),uSun);vD=length(position.xz);vH=position.y;');
+    s.fragmentShader = 'varying float vN;varying float vD;varying float vH;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+float lit=clamp(.45+.55*vN,0.,1.);diffuseColor.rgb*=mix(vec3(.95,.98,1.25),vec3(3.3,2.65,2.1),lit)*mix(.55,1.05,smoothstep(.2,2.,vD))*mix(.58,1.12,smoothstep(.5,8.,vH));diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,.78);`); };
   return mt;
 }
 // 3. 遠景：山と森の帯、薄い雲。空と同じくカメラについて動く（三角形は合計で約2300）
@@ -66,7 +66,7 @@ export function backdrop(sunDir, renderer, sky) {
   const cloud = mk(new THREE.SphereGeometry(1, 32, 12, 0, 7, 0, 1.56), 'vec3 q=normalize(d);vec2 u=q.xz/(q.y+.16)*.23;float a=texture2D(t,u).r*.62+texture2D(t,u*2.7+.3).r*.38;float c=smoothstep(.47,.68,a);float g=pow(max(dot(q,s),0.),6.);gl_FragColor=vec4(mix(vec3(1.7,1.6,1.5),vec3(4.2,3.4,2.6),clamp(.35+c*.4+g,0.,1.)),c*.85*smoothstep(.05,.3,q.y));', -99, 1);
   // 空と雲は最初に1回だけ6面の絵に焼く（地平線より下は、山すそと同じかすみの色）。毎回の空の計算が、絵を1回読むだけになる
   { const es = new THREE.Scene(), rt = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: false }), cc = new THREE.CubeCamera(.1, 3000, rt); g.remove(cloud); cloud.scale.setScalar(400); sky.visible = true; sky.position.set(0, 0, 0); es.add(sky, cloud); cc.update(renderer, es); es.remove(sky, cloud);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ uniforms: { c: { value: rt.texture } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform samplerCube c;varying vec3 d;void main(){gl_FragColor=vec4(textureCube(c,d).rgb*mix(vec3(.62,.68,.74),vec3(.34,.44,.6),smoothstep(0.,.5,normalize(d).y)),1.);\nif(normalize(d).y<-.03)gl_FragColor.rgb=vec3(.26,.33,.31);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}', side: THREE.BackSide, depthTest: false, depthWrite: false })); b.frustumCulled = false; b.renderOrder = -100; g.add(b); }
+    const b = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ uniforms: { c: { value: rt.texture } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform samplerCube c;varying vec3 d;void main(){gl_FragColor=vec4(textureCube(c,d).rgb*mix(vec3(.62,.68,.74),vec3(.2,.33,.56),smoothstep(0.,.5,normalize(d).y)),1.);\nif(normalize(d).y<-.03)gl_FragColor.rgb=vec3(.26,.33,.31);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}', side: THREE.BackSide, depthTest: false, depthWrite: false })); b.frustumCulled = false; b.renderOrder = -100; g.add(b); }
   const ring = (e0, e1, sd, f, c0, c1) => { const R = rng(sd), ph = Array.from({ length: 7 }, () => R() * 6.3), N = 360, p = [], c = [], ix = []; for (let i = 0; i <= N; i++) { const a = i / N * 2 * Math.PI; let h = 0; for (let k = 0; k < 7; k++) h += Math.sin(a * f[k] + ph[k]) / (1 + k * .8); const e = e0 + (e1 - e0) * (.5 + h * .2); p.push(Math.cos(a), -.05, Math.sin(a), Math.cos(a), Math.max(.003, e), Math.sin(a)); c.push(...c0, ...c1); if (i < N) ix.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); q.setIndex(ix); return q; };
   const fs = 'float h=texture2D(t,vec2(atan(d.z,d.x)*9.,d.y*14.)).r;gl_FragColor=vec4(vc*(.8+.4*h),1.);';
   mk(ring(.03, .14, 3, [2, 3, 5, 9, 14, 22, 37], [.5, .6, .68], [.2, .29, .38]), fs, -98); mk(ring(.012, .07, 8, [3, 5, 8, 13, 24, 61, 97], [.26, .33, .31], [.055, .09, .06]), fs, -97);

@@ -3,14 +3,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const smo = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-import { treeMat, treeGeo, nearTree, nearMat, field } from './nature.js';
+import { treeDepth, leafEdge, grassMat, grassGeo, roadFx } from './shade.js';
+import { treeTex, treeMat, treeGeo, nearTree, nearMat, field } from './nature.js';
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const canvas = (w, h, f, srgb = 1) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
 let TX = null;
 function textures() {
   if (TX) return TX; const R = rng(7);
   const speck = (x, w, h, n, f, s = 2) => { for (let i = 0; i < n; i++) { x.fillStyle = f(); const a = R() * w, b = R() * h, q = .6 + R() * s; x.fillRect(a, b, q, q); } };
-  const patch = (x, w, h, n, f, r) => { for (let i = 0; i < n; i++) { const a = R() * w, b = R() * h, q = r * (.4 + R()); for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { if (a + dx + q < 0 || a + dx - q > w || b + dy + q < 0 || b + dy - q > h) continue; const g = x.createRadialGradient(a + dx, b + dy, 0, a + dx, b + dy, q); const c = f(); g.addColorStop(0, c); g.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; x.fillRect(a + dx - q, b + dy - q, q * 2, q * 2); } } };
+  const patch = (x, w, h, n, f, r) => { for (let i = 0; i < n; i++) { const a = R() * w, b = R() * h, q = r * (.4 + R()), c = f(); for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { if (a + dx + q < 0 || a + dx - q > w || b + dy + q < 0 || b + dy - q > h) continue; const g = x.createRadialGradient(a + dx, b + dy, 0, a + dx, b + dy, q); g.addColorStop(0, c); g.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; x.fillRect(a + dx - q, b + dy - q, q * 2, q * 2); } } };
   return TX = {
     road: canvas(512, 512, (x, w, h) => { x.fillStyle = '#a9aaab'; x.fillRect(0, 0, w, h); patch(x, w, h, 26, () => R() < .5 ? 'rgba(70,72,75,.16)' : 'rgba(225,225,222,.14)', 110); speck(x, w, h, 30000, () => { const g = 105 + R() * 120 | 0; return `rgb(${g},${g},${g})`; }, 1.6); }),
     bump: canvas(512, 512, (x, w, h) => { x.fillStyle = '#777'; x.fillRect(0, 0, w, h); speck(x, w, h, 34000, () => { const g = 60 + R() * 170 | 0; return `rgb(${g},${g},${g})`; }, 2); }, 0),
@@ -28,8 +29,8 @@ export function setWet(grp, wet) {
   m.color.set(wet ? 0x74777b : 0xffffff); m.roughness = wet ? 1 : r.dry.roughness; m.roughnessMap = wet ? textures().film : null;
   m.envMapIntensity = wet ? .5 : 1; m.bumpScale = wet ? r.dry.bumpScale * .25 : r.dry.bumpScale;
   // 太陽の照り返しは、逆光で路面一面が白くなるので弱める
-  m.onBeforeCompile = wet ? sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= .3;'); } : () => { };
-  m.customProgramCacheKey = () => wet ? 'wetroad' : ''; m.needsUpdate = true;
+  m.onBeforeCompile = wet ? sh => { r.fx?.(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= .3;'); } : r.fx || (() => { });
+  m.customProgramCacheKey = () => (wet ? 'wetroad' : '') + (r.fx ? r.key : ''); m.needsUpdate = true;
 }
 /** 路面から景色まで。add(mesh) で親に足す。opt: 画質の段階 */
 export function buildScenery(T, path, grp, opt) {
@@ -45,6 +46,7 @@ export function buildScenery(T, path, grp, opt) {
   // 路面：舗装の種類（アスファルト・コンクリート・石畳）で色を変える
   const SC = { asphalt: [.225, .222, .218], concrete: [.5, .485, .455], cobblestone: [.36, .335, .3] }, sc = i => SC[T.SURF[i]] || SC.asphalt;
   const road = M({ map: X.road, bumpMap: X.bump, bumpScale: opt.body ? 1.2 : 0, vertexColors: true, roughness: .9 }); grp.userData.road = { mat: road, wet: false, dry: { bumpScale: road.bumpScale, roughness: .9 } };
+  if (opt.fx) { const r = grp.userData.road; r.fx = roadFx(city ? .62 : .3); r.key = 'fx' + city; road.onBeforeCompile = r.fx; road.customProgramCacheKey = () => r.key; }
   strip(i => [-1, -.5, 0, .5, 1].map(k => [k * W(i), 0, (k + 1) * W(i) / 4, sc(i)]), road, { cols: true });
   // 走行ラインのタイヤ跡（サーキットだけ）
   const po = i => (path.X[i] - T.X[i]) * T.NX[i] + (path.Y[i] - T.Y[i]) * T.NY[i];
@@ -89,12 +91,18 @@ export function buildScenery(T, path, grp, opt) {
   const tr = [[], []], band = city ? 34 : 60; for (let q = 0, k = 0; q < opt.trees * 5 && k < opt.trees; q++) { const i = R() * N | 0, s = R() < .5 ? 1 : -1, o = s * (W(i) + (city ? 3.4 : 18) + R() ** 1.7 * band), x = T.X[i] + T.NX[i] * o, y = T.Y[i] + T.NY[i] * o, e = near(x, y, 1).e; if (e < (city ? 3.1 : 17)) continue; const c = R() < (city ? .72 : .45) ? 0 : 1; tr[c].push([x, ground(x, y) - .25, -y, .75 + R() * .75, R() * 6.3, R(), e]); k++; }
   if (opt.nature) {   // 描いた木（js/nature.js）：遠くは板1枚、道のすぐ脇（峠）は葉のかたまりを立体に並べる
     const cl = new THREE.Color(), hue = p => cl.setHSL(.17 + p[5] * .08, .12, .82 + (p[5] * 7 % 1) * .18), near = [[], []], far = []; tr.forEach((A, c) => A.forEach(p => { if (p[6] < 11) near[c].push(p); else { p[6] = c * 2 + (p[5] > .5 ? 1 : 0); far.push(p); } })); cedar.dispose(); broad.dispose();
-    const mt = treeMat(opt.sunDir), mn = nearMat(opt.sunDir), cull = m => { m.receiveShadow = false; m.name = 'trees'; return m; };
-    tiles(far, 260, L => { const m = cull(inst(treeGeo(L), mt, L, (p, d, k, im) => { const h = p[6] < 2 ? 10.5 : 8; d.position.set(p[0], p[1], p[2]); d.scale.set(p[3] * h * .52, p[3] * h * (.85 + p[5] * .4), 1); im.setColorAt(k, hue(p)); }, false)); m.boundingSphere.radius += 14; });
-    near.forEach((A, c) => { if (A.length) { const g = nearTree(c); tiles(A, 120, L => cull(inst(g, mn, L, (p, d, k, im) => { d.position.set(p[0], p[1], p[2]); d.rotation.y = p[4]; d.scale.set(p[3], p[3] * (.85 + p[5] * .4), p[3]); im.setColorAt(k, hue(p)); }, false))); } });
+    const mt = treeMat(opt.sunDir), mn = nearMat(opt.sunDir), dp = opt.fx ? treeDepth(treeTex(), opt.sunDir, 6) : null; if (opt.ao) { leafEdge(mt); leafEdge(mn); } const cull = m => { m.receiveShadow = false; m.name = 'trees'; return m; };
+    tiles(far, 260, L => { const m = cull(inst(treeGeo(L), mt, L, (p, d, k, im) => { const h = p[6] < 2 ? 10.5 : 8; d.position.set(p[0], p[1], p[2]); d.scale.set(p[3] * h * .52, p[3] * h * (.85 + p[5] * .4), 1); im.setColorAt(k, hue(p)); }, !!dp)); m.boundingSphere.radius += 14; if (dp) m.customDepthMaterial = dp; });
+    near.forEach((A, c) => { if (A.length) { const g = nearTree(c); tiles(A, 120, L => cull(inst(g, mn, L, (p, d, k, im) => { d.position.set(p[0], p[1], p[2]); d.rotation.y = p[4]; d.scale.set(p[3], p[3] * (.85 + p[5] * .4), p[3]); im.setColorAt(k, hue(p)); }, !!dp))); } });
   } else { const cl = new THREE.Color(); [cedar, broad].forEach((g, c) => { let used = 0; tiles(tr[c], 180, L => { const m = inst(used++ ? g : g, M({ vertexColors: true, side: THREE.FrontSide, roughness: .95 }), L, (p, d, k, im) => { d.position.set(p[0], p[1], p[2]); d.rotation.y = p[4]; d.scale.set(p[3], p[3] * (.85 + p[5] * .4), p[3]); im.setColorAt(k, cl.setHSL(.2 + p[5] * .09, .22, .62 + p[5] * .25)); }); m.name = 'trees'; }); }); }
+  // 道ばたの草（js/shade.js）：路肩の面の上に置く。1区画 40 m、近くの区画だけ描く（cullNear）
+  if (opt.grass) { const L = [], w0 = city ? .8 : .85, w1 = sho - (city ? .1 : 1), len = N * T.ds, n = Math.min(150000, len * 2 * (w1 - w0) * (city ? 3.4 : 1.7) * opt.grass) | 0, h = d => d < sho * .5 ? -.012 + (city ? -.108 : -.048) * d / (sho * .5) : (city ? -.12 - .33 * (d / sho * 2 - 1) : -.06 - .19 * (d / sho * 2 - 1));
+    for (let k = 0; k < n; k++) { const i = R() * N | 0, s = R() < .5 ? 1 : -1, d = w0 + R() ** 1.35 * (w1 - w0), o = s * (W(i) + d); if (!city && d < 1.9) { let c = 0; for (let j = -9; j <= 9; j += 3) c = Math.max(c, Math.abs(T.K[id(i + j)])); if (c > 1 / 230) continue; } if (!clear(i, o, city ? .12 : .3)) continue; const t = T.ds * (R() - .5), p = at(i, o, h(d) - .01); p[0] += T.TX[i] * t; p[2] -= T.TY[i] * t; L.push([...p, .55 + R() * .75, R() * 6.3, R()]); }
+    const g = grassGeo(), mt = grassMat(), cl = new THREE.Color(), nearT = grp.userData.near = []; tiles(L, 40, A => { const m = inst(g, mt, A, (p, d, k, im) => { d.position.set(p[0], p[1], p[2]); d.rotation.y = p[4]; d.scale.set(p[3] + .25, p[3], p[3] + .25); im.setColorAt(k, cl.setHSL(.19 + p[5] * .06, .2, .74 + p[5] * .26)); }, false); m.name = 'grass'; nearT.push(m); }); } else grp.userData.near = null;
   // 草の束（高画質だけ）
   if (opt.tufts) { const g0 = new THREE.PlaneGeometry(.5, .32).translate(0, .14, 0), g = mergeGeometries([g0, g0.clone().rotateY(1.05), g0.clone().rotateY(2.1)]); { const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 1, 0); } const L = []; for (let k = 0; k < opt.tufts; k++) { const i = R() * N | 0, s = R() < .5 ? 1 : -1, d = R() ** 2 * (city ? 2 : 9), o = s * (W(i) + (city ? .25 : 1.35) + d); if (!city && !clear(i, o, 1.3)) continue; L.push([...at(i, o, -.03 - d * (city ? .08 : .008)), .6 + R() * .8, R() * 6]); } tiles(L, 120, a => inst(g, new THREE.MeshStandardMaterial({ map: X.tuft, alphaTest: .3, side: THREE.DoubleSide, roughness: 1, color: 0xd2dcb4 }), a, (p, d) => { d.position.set(p[0], p[1], p[2]); d.rotation.y = p[4]; d.scale.setScalar(p[3]); }, false).receiveShadow = false); }
 }
+/** 近くの草だけ描く。毎コマ、描く直前に呼ぶ */
+export function cullNear(grp, cam) { for (const m of grp.userData.near || []) m.visible = m.boundingSphere.center.distanceTo(cam.position) < 75 + m.boundingSphere.radius; }
 /** 平坦路の試験場：広い舗装と遠くの草地 */
 export function buildPad() { const X = textures(), g = new THREE.Group(), t = X.grass.clone(); t.repeat.set(160, 160); t.needsUpdate = true; const f = new THREE.Mesh(new THREE.CircleGeometry(1500, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, color: 0xb9c4a0, roughness: 1 })); f.position.y = -.35; g.add(f); return g; }
