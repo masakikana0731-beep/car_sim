@@ -1095,7 +1095,7 @@ function liveUI(minT,gmin){const P=run.P,v=S.veh,Fz=P.Fz,jn=P.defl.map(x=>x*1000
  <div class="stat"><span>部品とタイヤの最小すき間</span><span class="num" style="color:${minT.s<0?'var(--err)':minT.s<v.tireClr?'var(--warn)':'inherit'}">${fx(minT.s)} mm（${esc(minT.c||'—')}・${minT.w||''}）</span></div>
  <div class="stat"><span>部品の最低地上高（路面から）</span><span class="num" style="color:${gmin<0?'var(--err)':'inherit'}">${fx(gmin)} mm</span></div>`;
  drawChart();drawLog()}
-function drawChart(){const cv=$('#chart'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+function drawChart(){const cv=$('#chart'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
  const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);if(hist2.length<2)return;
  const t1=hist2.at(-1)[0],t0=t1-8,X=t=>(t-t0)/8*(w-40)+34,cs=getComputedStyle(document.body);
  const ys=hist2.map(r=>r[1]).filter(Number.isFinite),c0=Math.min(0,...ys),c1=Math.max(100,...ys),Yc=v=>h-14-(v-c0)/(c1-c0)*(h-28);
@@ -1119,7 +1119,7 @@ $('#phClr').addEventListener('click',()=>{phPts=null;phLog=null;phUpdate();drawL
 function logSeries(R){if(!R)return [];const T=R.T;let L=R.log;if(R.kind==='cyc')return L.map(r=>({...r,x:r.t}));if(!T)return L.map(r=>({...r,x:r.s}));
  // 閉じたコースは計測区間（コントロールラインから）だけ
  L=L.filter(r=>r.meas);if(!L.length)return [];const t0=L[0].t;return L.map(r=>({...r,x:r.s,tt:r.t-t0}))}
-function drawLog(){if(phPts&&phLog?._run!==run)phUpdate(true);const cv=$('#clog'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+function drawLog(){if(phPts&&phLog?._run!==run)phUpdate(true);const cv=$('#clog'),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=Math.min(devicePixelRatio,2);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
  const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);const mute=cssCol('--mute'),ink=cssCol('--mintInk');
  const A=logSeries(run),B=logSeries(ghost);if(A.length<2&&B.length<2){x.fillStyle=mute;x.font='12px Inter,sans-serif';x.fillText(run?.T&&!run.T.open?'コントロールラインを通過すると記録が始まります':'記録なし',10,20);return}
  const T=run?.T,cyc=run?.kind==='cyc',TV=cyc?Array.from(run.X.C.v,(v,i)=>({x:i,v})):[],xmax=cyc?run.X.tEnd:T?(T.open?(T.finishI-T.startI)*T.ds:T.N*T.ds):Math.max(...A.map(r=>r.x),...B.map(r=>r.x),1);
@@ -1394,11 +1394,11 @@ const movie=createMovie({THREE,renderer,look,pcam,vp,resize,startSim,stopSim,sim
  get simOn(){return simOn},get preparing(){return prep.busy()},get run(){return run},get ghost(){return ghost},get simLast(){return simLast},get S(){return S},get camMode(){return camMode},get kind(){return simKind},mul:v=>simMul=v,wheelRatio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
 movieBusy=()=>movie.busy;
 // 透視ビュー：走行の3Dの横の小窓（描画だけ。値は run.P を読むだけ）
-const xray=createXray({view:$('section.view'),ovl:$('.ovl'),toast,bodyOf:(c,v)=>bodyOf(c,v,false),bodyKey:()=>look.opt.car+hasBody(S.cls),light:()=>look.level()==='light'});
+const xray=createXray({view:$('section.view'),ovl:$('.ovl'),toast,bodyOf:(c,v)=>bodyOf(c,v,false),bodyKey:()=>look.opt.car+hasBody(S.cls),light:()=>look.level()==='light',movieBusy:()=>movie.busy,redraw:()=>{if(!prep.busy()&&!movie.busy)look.render(cam)}});
 function loop(now){requestAnimationFrame(loop);if(movie.busy||prep.busy())return;look.tick(now);
  if(simOn)simFrame(now);
  if(hintG.children.length){const k=.55+.45*Math.abs(Math.sin((now-hintT)/260));for(const o of hintG.children)o.material.opacity=k}
- preDraw();look.render(cam);xray.frame(now,{S,run:simOn?run:null,bodyG,wheels:wheelObjs});
+ if(xray.main){preDraw();look.render(cam)}xray.frame(now,{S,run:simOn?run:null,bodyG,wheels:wheelObjs});
  if(lblOn){const w=vp.clientWidth,h=vp.clientHeight,L=[];for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const lb=m.userData.lbl;
   if(!m.visible){lb.style.display='none';continue}m.getWorldPosition(_p);_p.y+=m.scale.y/2+.04;_p.project(cam);
   if(_p.z>1||_p.z<-1){lb.style.display='none';continue}lb.style.display='';const u=m.userData;if(u.lt!==c.name&&lb.offsetWidth){u.lt=c.name;u.lw=lb.offsetWidth}L.push({lb,x:(_p.x+1)/2*w,y:(1-_p.y)/2*h,w:u.lw||80})}

@@ -26,10 +26,25 @@ const SC = { j: [25, 60, ...TH.lim.j], w: [25, 70, ...TH.lim.w], b: [5, 25, ...T
 const ICE = { Tc: [20, 85, 105, 120], To: [20, 95, 130, 155], Ttr: [20, 80, 115, 140], Th: [20, 180, 260, 330], Te: [100, 450, 800, 1000], Tcat: [100, 500, 850, 950] };
 
 const CSS = `
-.xr{position:absolute;right:0;bottom:0;z-index:7;background:#0d1319;color:#e8eef2;display:flex;flex-direction:column;overflow:hidden;font-size:12px;border-left:1px solid #2b3540}
-section.view.xrSide .xr{top:0;width:50%}section.view.xrSide #vp{right:50%}section.view.xrSide .ovl{max-width:calc(50% - 16px)!important}section.view.xrSide :is(.hudOv,.hud,.cgbox,#fpsTag){margin-right:50%}
-section.view.xrStack .xr{left:0;height:58%;border-left:0;border-top:1px solid #2b3540}section.view.xrStack #vp{bottom:58%}section.view.xrStack :is(.hudOv,.hudBox,.hudSpd,.hud){margin-bottom:54dvh}
+.xr{position:absolute;right:0;bottom:0;z-index:7;background:#0d1319;color:#e8eef2;display:flex;flex-direction:column;overflow:hidden;font-size:12px}
+section.view.xrSide .xr{top:0;width:var(--xs)}section.view.xrSide #vp{right:var(--xs)}section.view.xrSide .ovl{max-width:calc(100% - var(--xs) - 16px)!important}section.view.xrSide :is(.hudOv,.hud,.cgbox,#fpsTag){margin-right:var(--xs)}
+section.view.xrStack .xr{left:0;height:var(--xt)}section.view.xrStack #vp{bottom:var(--xt)}section.view.xrStack :is(.hudOv,.hudBox,.hudSpd,.hud){margin-bottom:var(--xpx)}
 section.view.xrBig .xr{left:0;top:0;width:auto;height:auto}
+.xrGrip{touch-action:none;user-select:none;-webkit-user-select:none;background:none}.xrGrip[hidden]{display:none!important}
+.xrGrip::before{content:"";position:absolute;background:#5b6874}.xrGrip::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:6px;background:#dfe6ec;border:1px solid #5b6874;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.xrGrip.v{cursor:col-resize;width:18px;transform:translateX(-50%)}.xrGrip.v::before{left:50%;top:0;bottom:0;width:1px}.xrGrip.v::after{width:7px;height:44px}
+.xrGrip.h{cursor:row-resize;height:18px;transform:translateY(-50%)}.xrGrip.h::before{top:50%;left:0;right:0;height:1px}.xrGrip.h::after{width:52px;height:7px}
+.xrGrip:is(:hover,:focus-visible,.on)::after{background:#b8f5d0}.xrGrip:focus-visible{outline:none}
+@media(pointer:coarse){.xrGrip.v{width:28px}.xrGrip.h{height:26px}}
+#xrG1{position:absolute;z-index:8}#xrG1.v{top:0;bottom:0;left:calc(100% - var(--xs))}#xrG1.h{left:0;right:0;top:calc(100% - var(--xt))}#xrG2{position:fixed;z-index:8}
+html.xrNoView section.view{display:none!important}
+html.xrNoLog #hudDash{display:none!important}
+:is(html.xrFill,html.xrNoView) .hdLog{flex:1 0 116px;display:flex;flex-direction:column}:is(html.xrFill,html.xrNoView) .hdLog canvas#clog{flex:1 1 0;min-height:80px;height:0}:is(html.xrFill,html.xrNoView) :is(.hdHead,.hdN){flex:none}
+@media(min-width:901px){html.ui:not([data-view=none]) main.app{grid-template-columns:minmax(0,1fr) var(--asW,400px)}
+ html.ui.xrNoView:not([data-view=none]) main.app{grid-template-columns:minmax(0,1fr)}html.ui.xrNoLog:not([data-view=none]) main.app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}}
+@media(max-width:900px){html.ui.uiDash.xrFill body.sim aside.right{height:var(--asH);max-height:none}html.ui.uiDash.xrNoView body.sim aside.right{flex:1 1 auto;height:auto;max-height:none}}
+#uiFoot{flex-wrap:wrap}#uiFoot .xrSeg{flex:1 0 100%}#uiFoot .xrSeg button{flex:1;min-height:38px}.xrTop .xrSeg{display:flex;gap:4px;border:0;background:none;margin-right:auto}
+body:not(.sim) .xrSeg [data-w=m],html:not(.uiDash) .xrSeg [data-w=l]{display:none}
 .xr[hidden]{display:none}
 .xrTop{display:flex;align-items:center;gap:4px;padding:4px 6px;flex:none}.xrTop b{font-size:13px;margin:0 auto 0 4px;white-space:nowrap}
 .xr button{font:inherit;color:inherit;background:#1b242d;border:1px solid #34404c;border-radius:7px;min-height:30px;padding:0 9px;cursor:pointer;white-space:nowrap}
@@ -48,15 +63,17 @@ section.view.xrStack .xrL{padding:2px 6px}section.view.xrStack .xrL button{min-w
 export function createXray(opt) {
   const { view, ovl } = opt;
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
-  const btn = Object.assign(document.createElement('button'), { className: 'btn', id: 'bXray', textContent: '透視', title: '透けた車体の中で、モーター・タイヤの動きと温度を見る小窓を開く' });
-  ovl.append(btn);
+  // 実車・透視・ログの表示の入り切り。置き場所は、見えている欄に合わせて place が移す
+  const seg = document.createElement('div'); seg.className = 'seg xrSeg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '表示する欄');
+  seg.innerHTML = '<button data-w="m" title="走っている車とコースの3D">実車</button><button data-w="x" id="bXray" title="透けた車体の中で、モーター・タイヤの動きと温度を見る">透視</button><button data-w="l" title="計器とロガーの欄">ログ</button>'; ovl.append(seg);
   const box = document.createElement('div'); box.className = 'xr'; box.hidden = true; box.setAttribute('role', 'region'); box.setAttribute('aria-label', '透視ビュー');
-  box.innerHTML = `<div class="xrTop"><b>透視</b><button data-a="home">全体</button><button data-a="top">上から</button><button data-a="slow" aria-pressed="true" title="入れると、回転を実際の1/60の速さで描く（モーターと車輪の回転の比はそのまま）">回転1/60</button><button data-a="big" aria-pressed="false">拡大</button><button data-a="x" aria-label="透視ビューを閉じる">×</button></div><div class="xrV"></div><div class="xrL"></div><div class="xrN"><i></i><span></span></div>`;
+  box.innerHTML = `<div class="xrTop"><b>透視</b><button data-a="home">全体</button><button data-a="top">上から</button><button data-a="slow" aria-pressed="true" title="入れると、回転を実際の1/60の速さで描く（モーターと車輪の回転の比はそのまま）">回転1/60</button><button data-a="x" aria-label="透視ビューを閉じる">×</button></div><div class="xrV"></div><div class="xrL"></div><div class="xrN"><i></i><span></span></div>`;
   view.appendChild(box);
   const host = box.querySelector('.xrV'), list = box.querySelector('.xrL'), note = box.querySelector('.xrN span'), q = a => box.querySelector(`[data-a=${a}]`);
-  let cfg = { slow: true }; try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
+  let cfg = { slow: true, xs: .5, xt: .58, asW: 0, asH: 0 };   // 大きさ：xs・xt＝透視の割合（横並び・縦並び）、asW・asH＝右（下）の欄の px。0 は元の大きさ
+  try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
-  let open = false, big = false, R = null, scene, cam, orb, root, body, wheels = [], items = [], spins = [], sig = '', fly = null, home = null;
+  let open = false, showM = true, showL = true, vis = { m: true, x: false, l: true }, touched = false, drag = false, R = null, scene, cam, orb, root, body, wheels = [], items = [], spins = [], sig = '', fly = null, home = null;
   let last = 0, lastUi = 0, lastT = null, lastRun = null, lastP = null, sigT = 0, isIce = false;
 
   function init() {
@@ -64,9 +81,17 @@ export function createXray(opt) {
     scene = new THREE.Scene(); scene.background = new THREE.Color(0x0d1319); cam = new THREE.PerspectiveCamera(34, 1, .05, 60);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x55606c, 2)); const d = new THREE.DirectionalLight(0xffffff, 1.8); d.position.set(-3, 6, 4); scene.add(d);
     const g = new THREE.GridHelper(12, 24, 0x33404c, 0x1d262f); g.position.x = 1.4; scene.add(g);
-    orb = new OrbitControls(cam, R.domElement); orb.enableDamping = true; orb.dampingFactor = .15; orb.minDistance = .35; orb.maxDistance = 16;
-    orb.addEventListener('start', () => { fly = null; });
+    orb = new OrbitControls(cam, R.domElement); orb.enableDamping = true; orb.dampingFactor = .15; orb.minDistance = .03; orb.maxDistance = 20; orb.zoomSpeed = 1.5; orb.zoomToCursor = true;   // 指・マウスの位置へ寄る
+    orb.addEventListener('start', () => { fly = null; touched = true; });
     root = new THREE.Group(); scene.add(root);
+    // 寄る前に、指・マウスの下にある部品の奥行きへ中心を移す（見えている絵は動かない）。これで、どの部品にもすぐ手前まで寄れる
+    const ray = new THREE.Raycaster(), pt = new THREE.Vector2(), dir = new V3(), ts = new Map(); let tw = 0;
+    const depth = (x, y) => { const b = R.domElement.getBoundingClientRect(); pt.set((x - b.left) / b.width * 2 - 1, 1 - (y - b.top) / b.height * 2); cam.updateMatrixWorld(); ray.setFromCamera(pt, cam);
+      const h = ray.intersectObject(root, true).find(h => !h.object.userData.keep); if (!h) return; cam.getWorldDirection(dir); fly = null; const d = h.point.sub(cam.position).dot(dir); orb.target.copy(cam.position).addScaledVector(dir, Math.max(d, orb.minDistance)); };
+    R.domElement.addEventListener('wheel', e => { touched = true; const n = performance.now(); if (n - tw > 120) { tw = n; depth(e.clientX, e.clientY); } }, { capture: true, passive: true });
+    R.domElement.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; ts.set(e.pointerId, [e.clientX, e.clientY]); if (ts.size === 2) { const [a, b] = [...ts.values()]; depth((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); } }, true);
+    for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => ts.delete(e.pointerId));
+    R.domElement.addEventListener('pointermove', e => { if (ts.has(e.pointerId)) ts.set(e.pointerId, [e.clientX, e.clientY]); }, true);
   }
   // 車体：ふちだけ光る透けた面。1つの材質を車体の全部の部分に使う
   const shellMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color(0x8fc7ff) } },
@@ -194,10 +219,10 @@ export function createXray(opt) {
 
   // ---- 視点 ----
   function fit() { return cam.aspect < 1.45 ? 1.45 / Math.max(cam.aspect, .5) : 1; }
-  function view0(top, now) { const h = home, d = h.d * fit() * (top ? 1.1 : 1.05), p = top ? new V3(h.t.x + .01, h.t.y + d, 0) : h.t.clone().add(new V3(-.62, .42, .66).normalize().multiplyScalar(d)); go(h.t.clone(), p, now); }
+  function view0(top, now) { touched = !!top; const h = home, d = h.d * fit() * (top ? 1.1 : 1.05), p = top ? new V3(h.t.x + .01, h.t.y + d, 0) : h.t.clone().add(new V3(-.62, .42, .66).normalize().multiplyScalar(d)); go(h.t.clone(), p, now); }
   function go(t, p, now) { if (now) { orb.target.copy(t); cam.position.copy(p); fly = null; } else fly = { t0: performance.now(), a: orb.target.clone(), b: cam.position.clone(), t, p }; }
   const wp = new V3();
-  function goto(it) { it.at.getWorldPosition(wp); const dir = cam.position.clone().sub(orb.target).normalize(); if (/^(ty|br)/.test(it.id)) dir.set(-.45, .3, Math.sign(wp.z || 1)).normalize(); go(wp.clone(), wp.clone().addScaledVector(dir, it.near)); }
+  function goto(it) { touched = true; it.at.getWorldPosition(wp); const dir = cam.position.clone().sub(orb.target).normalize(); if (/^(ty|br)/.test(it.id)) dir.set(-.45, .3, Math.sign(wp.z || 1)).normalize(); go(wp.clone(), wp.clone().addScaledVector(dir, it.near)); }
 
   // ---- 毎回の更新 ----
   const col = new THREE.Color(), a0 = new V3(), a1 = new V3(), Z = new V3(0, 0, 1);
@@ -223,23 +248,63 @@ export function createXray(opt) {
   }
   const WHITE = new THREE.Color(0xffffff);
 
-  function size() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const a = cam.aspect; R.setPixelRatio(Math.min(devicePixelRatio || 1, opt.light() ? 1 : 1.5)); R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); if (home && Math.abs(a - cam.aspect) > .05) view0(false, true); last = 0; }
+  function size() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const a = cam.aspect; R.setPixelRatio(Math.min(devicePixelRatio || 1, opt.light() ? 1 : 1.5)); R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); if (home && !touched && Math.abs(a - cam.aspect) > .02) view0(false, true); last = 0; if (drag) R.render(scene, cam); }
+  // ---- 欄の出し入れと大きさ ----
+  const H = document.documentElement, app = document.querySelector('main.app'), phone = matchMedia('(max-width:900px)');
+  const cls = (e, k, v) => { if (e.classList.contains(k) !== !!v) e.classList.toggle(k, !!v); };   // 変わるときだけ書く（下の MutationObserver が回り続けないように）
+  const grip = (id, label) => { const g = document.createElement('div'); g.id = id; g.className = 'xrGrip'; g.hidden = true; g.tabIndex = 0; g.setAttribute('role', 'separator'); g.setAttribute('aria-label', label); g.title = 'ドラッグで大きさを変える（ダブルクリックで元の大きさ）'; return g; };
+  const g1 = grip('xrG1', '実車と透視の境目'), g2 = grip('xrG2', '3Dと下（右）の欄の境目'); view.appendChild(g1); document.body.appendChild(g2);
   function layout() {
-    const side = view.clientWidth > view.clientHeight * 1.15; view.classList.toggle('xrSide', open && !big && side); view.classList.toggle('xrStack', open && !big && !side); view.classList.toggle('xrBig', open && big);
-    q('big').textContent = big ? '並べる' : '拡大'; q('big').setAttribute('aria-pressed', big); q('slow').setAttribute('aria-pressed', cfg.slow);
-    btn.classList.toggle('on', open); btn.setAttribute('aria-pressed', open); box.hidden = !open;
+    const sim = document.body.classList.contains('sim'), dash = sim && H.classList.contains('uiDash'), mov = opt.movieBusy();
+    vis = { m: showM || !sim || mov, x: open, l: showL || !dash }; if (!vis.m && !vis.x && !vis.l) vis.m = true;
+    const noView = !vis.m && !vis.x; cls(H, 'xrNoView', noView); cls(H, 'xrNoLog', !vis.l);
+    H.style.setProperty('--asW', cfg.asW ? clamp(cfg.asW, 280, Math.max(280, innerWidth - 320)) + 'px' : '400px');
+    const fill = phone.matches && dash && vis.l && !noView && cfg.asH > 0; cls(H, 'xrFill', fill); if (fill) H.style.setProperty('--asH', clamp(cfg.asH, 150, Math.max(150, app.clientHeight - 160)) + 'px');
+    const w = view.clientWidth, h = view.clientHeight, side = w > h * 1.15, both = vis.m && vis.x;
+    cls(view, 'xrSide', both && side); cls(view, 'xrStack', both && !side); cls(view, 'xrBig', vis.x && !vis.m);
+    view.style.setProperty('--xs', cfg.xs * 100 + '%'); view.style.setProperty('--xt', cfg.xt * 100 + '%'); view.style.setProperty('--xpx', cfg.xt * h + 'px');
+    box.hidden = !vis.x; g1.hidden = !both; cls(g1, 'v', side); cls(g1, 'h', !side);
+    // 3Dと欄の境目：PC はいつでも、スマホは走行中の計器の欄だけ
+    const r = view.getBoundingClientRect(); g2.hidden = !H.classList.contains('ui') || noView || !vis.l || !r.width || (phone.matches && !dash) || mov;
+    if (!g2.hidden) { const p = phone.matches; cls(g2, 'v', !p); cls(g2, 'h', p); Object.assign(g2.style, p ? { left: r.left + 'px', width: r.width + 'px', top: r.bottom + 'px', height: '' } : { left: r.right + 'px', width: '', top: r.top + 'px', height: r.height + 'px' }); }
+    // 入り切りのボタンは、いま見えている欄に置く
+    const to = vis.m ? ovl : vis.x ? box.querySelector('.xrTop') : document.querySelector('#uiFoot') || ovl; if (seg.parentNode !== to) { if (to === ovl) to.append(seg); else to.prepend(seg); }
+    box.querySelector('.xrTop b').hidden = seg.parentNode === box.querySelector('.xrTop');
+    for (const b of seg.children) { const v = vis[b.dataset.w]; cls(b, 'on', v); b.setAttribute('aria-pressed', v); }
+    q('slow').setAttribute('aria-pressed', cfg.slow);
   }
   function set(v) {
     if (v && !R) try { init(); } catch (e) { R = null; opt.toast('この端末では、2つ目の3D表示を作れませんでした'); return; }
-    open = v; if (!v) big = false; sig = ''; layout();
+    open = v; sig = ''; layout();
   }
-  btn.onclick = () => set(!open);
-  box.querySelector('.xrTop').onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a === 'x') set(false); else if (a === 'big') { big = !big; layout(); } else if (a === 'slow') { cfg.slow = !cfg.slow; save(); layout(); } else if (a === 'home') view0(false); else if (a === 'top') view0(true); };
+  seg.onclick = e => {
+    const k = e.target.closest('button')?.dataset.w; if (!k) return; e.stopPropagation(); const n = { ...vis, [k]: !vis[k] };
+    if (document.body.classList.contains('sim') && !n.m && !n.x && !(n.l && H.classList.contains('uiDash'))) return opt.toast('どれか1つは表示しておきます');
+    if (k === 'm') showM = n.m; else if (k === 'l') showL = n.l; else return set(n.x); layout();
+  };
+  box.querySelector('.xrTop').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (a === 'x') { showM = true; set(false); } else if (a === 'slow') { cfg.slow = !cfg.slow; save(); layout(); } else if (a === 'home') view0(false); else if (a === 'top') view0(true); });
+  // 境目を動かす：ドラッグ、矢印キー、ダブルクリックで元の大きさ
+  function move(g, x, y) {
+    if (g === g1) { const r = view.getBoundingClientRect(); if (g.classList.contains('v')) cfg.xs = clamp((r.right - x) / r.width, .15, .85); else cfg.xt = clamp((r.bottom - y) / r.height, .2, .85); }
+    else { const r = app.getBoundingClientRect(); if (phone.matches) cfg.asH = clamp(r.bottom - y, 150, Math.max(150, r.height - 160)); else cfg.asW = clamp(r.right - x, 280, Math.max(280, r.width - 320)); }
+    layout();
+  }
+  for (const g of [g1, g2]) {
+    g.addEventListener('pointerdown', e => { if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); g.setPointerCapture(e.pointerId); g.focus({ preventScroll: true }); drag = true; g.classList.add('on'); });
+    g.addEventListener('pointermove', e => { if (drag && g.hasPointerCapture(e.pointerId)) move(g, e.clientX, e.clientY); });
+    g.addEventListener('lostpointercapture', () => { drag = false; g.classList.remove('on'); save(); });
+    g.addEventListener('dblclick', () => { if (g === g1) { cfg.xs = .5; cfg.xt = .58; } else cfg[phone.matches ? 'asH' : 'asW'] = 0; save(); layout(); });
+    g.addEventListener('keydown', e => { const d = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const r = g.getBoundingClientRect(); move(g, r.left + r.width / 2 + d[0], r.top + r.height / 2 + d[1]); save(); });
+  }
   new ResizeObserver(layout).observe(view); new ResizeObserver(() => { if (R && open) size(); }).observe(host);
+  new ResizeObserver(() => { if (drag && vis.m) opt.redraw(); }).observe(view.querySelector('#vp'));   // 動かしている間、大きさが変わった直後に描き直して、ちらつきを防ぐ
+  const mo = new MutationObserver(layout); mo.observe(H, { attributes: true, attributeFilter: ['class', 'data-view'] }); mo.observe(document.body, { attributes: true, attributeFilter: ['class'] }); addEventListener('resize', layout);
   layout();
 
   return {
     get open() { return open; }, set,
+    /** 実車の3Dを描く必要があるか（表示を消している間は描かない） */
+    get main() { return vis.m; },
     /** src: { S, run（走っていないときは null）, bodyG, wheels } */
     frame(now, src) {
       if (!open || !host.clientWidth) return; if (now - last < (opt.light() ? 48 : 31)) return; const el = Math.min((now - last) / 1000, .1); last = now;
@@ -250,7 +315,8 @@ export function createXray(opt) {
         const real = !cfg.slow; for (const s of spins) { s.a = (s.a + s.rate(P) * dt * (real ? 1 : SLOW)) % (Math.PI * 2000); if (s.kind === 'x') s.o.rotation.x = s.a; else s.o.rotation.z = s.a; s.after?.(s.a); } }
       pose(P, src); const ui = now - lastUi > 200; if (ui) lastUi = now; colors(lastP, ui);
       if (fly) { const k = clamp((performance.now() - fly.t0) / 450, 0, 1), e = k * k * (3 - 2 * k); orb.target.lerpVectors(fly.a, fly.t, e); cam.position.lerpVectors(fly.b, fly.p, e); if (k >= 1) fly = null; }
-      orb.update(); R.render(scene, cam); tags(host.clientWidth, host.clientHeight);
+      orb.update(); const nr = clamp(cam.position.distanceTo(orb.target) * .05, .002, .05); if (Math.abs(nr / cam.near - 1) > .1) { cam.near = nr; cam.updateProjectionMatrix(); }   // 寄るほど手前の切れ目も近くする
+      R.render(scene, cam); tags(host.clientWidth, host.clientHeight);
     },
   };
 }
