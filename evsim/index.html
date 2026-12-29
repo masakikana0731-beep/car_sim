@@ -322,6 +322,7 @@ import {createLook} from './js/look.js';
 import {buildScenery,buildPad,setWet,cullNear} from './js/scenery.js';
 import {wxOf} from './js/ext.js';
 import {createMovie} from './js/movie.js';
+import {createXray} from './js/xray.js';   // 透視ビュー（2026-12-29）
 import * as prep from './js/prep.js';
 import {createLoading} from './js/loading.js';
 
@@ -1392,10 +1393,12 @@ function preDraw(){tc.visible=tc.enabled=!!tc.object&&bodyMode!=='solid';// 塗�
 const movie=createMovie({THREE,renderer,look,pcam,vp,resize,startSim,stopSim,simFrame,preDraw,setCam,tick,poseMain,poseGhost,snd:SND,toast,esc,CAMS,
  get simOn(){return simOn},get preparing(){return prep.busy()},get run(){return run},get ghost(){return ghost},get simLast(){return simLast},get S(){return S},get camMode(){return camMode},get kind(){return simKind},mul:v=>simMul=v,wheelRatio:()=>S.veh.sr??({gt3:11,fe3:8}[S.cls]??15)});
 movieBusy=()=>movie.busy;
+// 透視ビュー：走行の3Dの横の小窓（描画だけ。値は run.P を読むだけ）
+const xray=createXray({view:$('section.view'),ovl:$('.ovl'),toast,bodyOf:(c,v)=>bodyOf(c,v,false),bodyKey:()=>look.opt.car+hasBody(S.cls),light:()=>look.level()==='light'});
 function loop(now){requestAnimationFrame(loop);if(movie.busy||prep.busy())return;look.tick(now);
  if(simOn)simFrame(now);
  if(hintG.children.length){const k=.55+.45*Math.abs(Math.sin((now-hintT)/260));for(const o of hintG.children)o.material.opacity=k}
- preDraw();look.render(cam);
+ preDraw();look.render(cam);xray.frame(now,{S,run:simOn?run:null,bodyG,wheels:wheelObjs});
  if(lblOn){const w=vp.clientWidth,h=vp.clientHeight,L=[];for(const c of S.comps){const m=meshes[c.id];if(!m)continue;const lb=m.userData.lbl;
   if(!m.visible){lb.style.display='none';continue}m.getWorldPosition(_p);_p.y+=m.scale.y/2+.04;_p.project(cam);
   if(_p.z>1||_p.z<-1){lb.style.display='none';continue}lb.style.display='';const u=m.userData;if(u.lt!==c.name&&lb.offsetWidth){u.lt=c.name;u.lw=lb.offsetWidth}L.push({lb,x:(_p.x+1)/2*w,y:(1-_p.y)/2*h,w:u.lw||80})}
