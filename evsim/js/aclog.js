@@ -81,8 +81,8 @@ export function acToRun({ meta, rows }, S = acEvSpec(), opt = {}) {
     if (F < 0 && r.gas > .05 && !brk) F = 0;   // アクセルを踏んでいる間の細かいマイナスは誤差とみなす
     let f = [0, 0];
     if (F > 0) {
-      const mx = [0, 1].map(k => drv[k] ? axleTqMax(v, k, drv, u / Rw, Rw) / Rw : 0), cap = (mx[0] + mx[1]) * .985, q = Math.min(F, cap);
-      if (cap > 0) f = mx.map(x => x / cap * q); st.tDrive += dt; if (F > cap * 1.07) st.clip += dt; st.drive += q * u * dt;
+      const mx = [0, 1].map(k => drv[k] ? axleTqMax(v, k, drv, u / Rw, Rw) / Rw : 0), sum = mx[0] + mx[1], cap = sum * .985, q = Math.min(F, cap);
+      if (sum > 0) f = mx.map(x => x / sum * q); st.tDrive += dt; if (F > cap * 1.07) st.clip += dt; st.drive += q * u * dt;
     } else if (F < 0 && share > 0 && u > 1) {
       const D = -F, lift = brk ? Math.min(D, table && Number.isFinite(Fc) ? Fc : (v.rgG || 0) * m * G) : D, q = Math.min(lift + (D - lift) * share, (v.rgP || 0) * 1000 / Math.max(u, 1));
       f = [drv[0] ? -q * bF / share : 0, drv[1] ? -q * (1 - bF) / share : 0]; st.regen += q * u * dt; st.fric += (D - q) * u * dt;
