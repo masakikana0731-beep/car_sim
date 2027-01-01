@@ -73,7 +73,7 @@ export function createMovie(A) {
   const frame = (w, h, move) => { const n = QS[cfg.q][1]; A.look.blend(n, k => { move(k, n); A.preDraw(); A.pcam.setViewOffset(w, h, ((k + .5) / n - .5), ((k * 0.61803 + .5) % 1 - .5), w, h); return A.pcam; }); A.pcam.clearViewOffset(); s2.drawImage(A.renderer.domElement, 0, 0, w, h); };
   const paint = () => { c2.drawImage(shot, 0, 0, cv.width, cv.height); if (A.run) { context(); overlay(c2, cv.width, cv.height); } };
 
-  async function codecs() { if (mb) return; if (!('VideoEncoder' in window)) throw new Error('このブラウザは動画の書き出しに対応していません。Chrome の新しい版で開いてください'); mb = await import(MB); }
+  async function codecs() { if (mb) return; if (!window.isSecureContext) throw new Error('動画の書き出しは、安全な接続（https）で開いた画面でだけ使えます。PC の pc フォルダの説明（README）の https の中継を足すか、公開ページで開いてください'); if (!('VideoEncoder' in window)) throw new Error('このブラウザは動画の書き出しに対応していません。Chrome の新しい版で開いてください'); mb = await import(MB); }
   /** 選んだ範囲の始めまで（描かずに）走らせ、1枚描いて時間を測る */
   async function prepare(rewind) {
     const id = ++job; ready = null; $('#mvGo').disabled = true; $('#mvE').textContent = '計算中…'; $('#mvN').textContent = '';

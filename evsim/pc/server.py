@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 JOBS = HERE / "jobs"
 PICKED = ROOT / "results"            # 公開版に載せると決めた結果だけを置く（git には入れない）
+KEEP_OLD = 50                       # 保存しなかった結果を、しまっておく数（これより古いものは消す）
 USES = [0.76, 0.80, 0.84, 0.87]      # グリップをどこまで使うか。並行して走らせ、道から OFF_MAX 以内で走り切った中でいちばん速いものを結果にする
 OFF_MAX = 0.5
 KINDS = {                            # 計算の種類：動かすファイル、要るライブラリ、画面の名前
@@ -215,13 +216,44 @@ class Queue:
                 self.jobs[m["id"]] = m
             except (OSError, ValueError, KeyError):
                 pass
+        self.tidy()
         for k in range(workers + 1):            # 最後の1本は、すぐ終わる計算だけを受け持つ（長い走行の後ろで待たせない）
             threading.Thread(target=self.work, args=(k == workers,), daemon=True).start()
 
     def save(self, m):
         (JOBS / m["id"] / "meta.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
 
+    def tidy(self):
+        """保存していない結果は、一番新しい1つだけ残して一覧から外す（jobs/old へ移し、新しい方から KEEP_OLD 件まで置く）。"""
+        with self.lock:
+            L = [m for m in sorted(self.jobs.values(), key=lambda m: m["id"], reverse=True) if m["state"] != "run" and not m.get("saved") and not m.get("picked")]
+            last = next((m for m in L if m.get("best") is not None), None)
+            old = JOBS / "old"
+            for m in L:
+                if m is not last:
+                    try:
+                        old.mkdir(exist_ok=True)
+                        (JOBS / m["id"]).replace(old / m["id"])
+                    except OSError:
+                        continue                    # 読んでいる途中など。次のときに片づける
+                    self.jobs.pop(m["id"], None)
+            for d in sorted(old.iterdir(), reverse=True)[KEEP_OLD:] if old.exists() else []:
+                shutil.rmtree(d, ignore_errors=True)
+
+    def keep(self, jid, title) -> bool:
+        """結果を保存する（名前を付け直すときも同じ）。"""
+        with self.lock:
+            m = self.jobs.get(jid)
+            if not m or m.get("best") is None:
+                return False
+            m["saved"] = True
+            if title:
+                m["title"] = title
+            self.save(m)
+        return True
+
     def add(self, job) -> dict:
+        self.tidy()
         jid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
         (JOBS / jid).mkdir()
         uses = USES if job["kind"] == "lap14" else [1.0]
@@ -335,6 +367,7 @@ class Handler(SimpleHTTPRequestHandler):
     hosts: set[str]
     via: str | None = None           # Tailscale の中継のアドレスと、この PC の持ち主のアカウント
     owner: str | None = None
+    safe: str | None = None          # https の中継。動画の書き出しは、ブラウザが https でしか許さない
     phone: list[dict] = []           # スマホで開くアドレス（この PC の画面にだけ渡す）
 
     def log_message(self, *a):
@@ -361,7 +394,7 @@ class Handler(SimpleHTTPRequestHandler):
     def mine(self) -> bool:
         """Tailscale の中継を通ってきた、持ち主と同じアカウントの端末か。合言葉は要らない。
         名前は中継が付ける（外から付けた同じ見出しは中継が消す）。中継はこの PC の中から来るので、Wi-Fi から直接来たものは信じない。"""
-        return bool(self.via and self.owner and self.client_address[0] in ("127.0.0.1", "::1") and (self.headers.get("Host") or "").lower() == self.via
+        return bool((self.via or self.safe) and self.owner and self.client_address[0] in ("127.0.0.1", "::1") and (self.headers.get("Host") or "").lower() in (self.via, self.safe)
                     and (self.headers.get("Tailscale-User-Login") or "").lower() == self.owner)
 
     def gate(self) -> bool:
@@ -391,6 +424,11 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.gate():
             return
         p = urlsplit(self.path).path
+        if p == "/" and self.safe and (self.headers.get("Host") or "").lower() == self.via:      # http で開いたら、https の同じ画面へ
+            self.send_response(302)
+            self.send_header("Location", f"https://{self.safe}/")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if p == "/api/info":
             own = self.local()
             return self.reply(200, {"app": "evsim-pc/1", "own": own, "phone": self.phone if own else [], "kinds": {k: {"name": v[2], "missing": missing(k)} for k, v in KINDS.items()}})
@@ -424,6 +462,9 @@ class Handler(SimpleHTTPRequestHandler):
         g = re.fullmatch(r"/api/jobs/([\w-]+)/delete", p)
         if g:
             return self.reply(200 if self.q.drop(g[1]) else 404, {})
+        g = re.fullmatch(r"/api/jobs/([\w-]+)/keep", p)
+        if g:
+            return self.reply(200 if self.q.keep(g[1], body.decode("utf-8", "replace").strip()[:60]) else 404, {})
         g = re.fullmatch(r"/api/jobs/([\w-]+)/(pick|unpick)", p)
         if g:
             return self.reply(200 if self.q.pick(g[1], g[2] == "pick") else 404, {})
@@ -449,26 +490,30 @@ def far_ip() -> str | None:
     return next((i for i in sorted(ips) if i.startswith("100.") and 64 <= int(i.split(".")[1]) < 128), None)
 
 
-TS_PORT = 8771
+TS_PORT, TS_SAFE = 8771, 8772        # http と https の中継
 
 
-def relay(port) -> tuple[str | None, str | None]:
-    """Tailscale の中継（tailscale serve）。設定してあれば、自分の端末だけが通れるアドレスと、この PC の持ち主のアカウントを返す。受信の許可（ファイアウォール）が要らない。
-    設定は本人が1回だけ行う：tailscale serve --bg --http=8771 http://127.0.0.1:8770"""
+def relay(port) -> tuple[str | None, str | None, str | None]:
+    """Tailscale の中継（tailscale serve）。設定してあれば、自分の端末だけが通れるアドレス（http、https）と、この PC の持ち主のアカウントを返す。受信の許可（ファイアウォール）が要らない。
+    設定は本人が1回だけ行う：tailscale serve --bg --http=8771 http://127.0.0.1:8770
+    と tailscale serve --bg --https=8772 http://127.0.0.1:8770（動画の書き出しに要る）"""
     exe = shutil.which("tailscale") or next((p for p in (r"C:\Program Files\Tailscale\tailscale.exe",) if os.path.exists(p)), None)
     if not exe:
-        return None, None
+        return None, None, None
     try:
         get = lambda *a: json.loads(subprocess.run([exe, *a, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=8).stdout or "{}")
-        web = get("serve", "status").get("Web") or {}
-        for host, w in web.items():
-            if host.endswith(f":{TS_PORT}") and any(str(h.get("Proxy", "")).endswith(f":{port}") for h in (w.get("Handlers") or {}).values()):
-                st = get("status")
-                own = (st.get("User") or {}).get(str((st.get("Self") or {}).get("UserID"))) or {}
-                return host.lower(), (own.get("LoginName") or "").lower() or None
+        sv = get("serve", "status")
+        mine = {int(h.rsplit(":", 1)[1]): h.lower() for h, w in (sv.get("Web") or {}).items() if any(str(q.get("Proxy", "")).endswith(f":{port}") for q in (w.get("Handlers") or {}).values())}
+        via, safe = mine.get(TS_PORT), mine.get(TS_SAFE)
+        if safe and not ((sv.get("TCP") or {}).get(str(TS_SAFE)) or {}).get("HTTPS"):
+            safe = None
+        if via or safe:
+            st = get("status")
+            own = (st.get("User") or {}).get(str((st.get("Self") or {}).get("UserID"))) or {}
+            return via, safe, (own.get("LoginName") or "").lower() or None
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    return None, None
+    return None, None, None
 
 
 def qr(url) -> str:
@@ -500,13 +545,12 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
     print(f"この PC で開く    http://localhost:{a.port}/")
     if a.lan:
-        via, Handler.owner = relay(a.port)
-        Handler.via = via
-        if via:
-            Handler.hosts.add(via)
-        for name, i in (("スマホ（家でも外でも、Tailscale）", via), ("同じ Wi-Fi のスマホ", ip and f"{ip}:{a.port}"), ("外出先のスマホ（Tailscale、受信の許可が要る）", far and not via and f"{far}:{a.port}")):
+        via, safe, Handler.owner = relay(a.port)
+        Handler.via, Handler.safe = via, safe
+        Handler.hosts.update(filter(None, (via, safe)))
+        for name, i in (("スマホ（家でも外でも、Tailscale）", safe or via), ("同じ Wi-Fi のスマホ", ip and f"{ip}:{a.port}"), ("外出先のスマホ（Tailscale、受信の許可が要る）", far and not (via or safe) and f"{far}:{a.port}")):
             if i:
-                url = f"http://{i}/" + ("" if i == via and Handler.owner else f"?key={Handler.key}")
+                url = f"http{"s" if i == safe else ""}://{i}/" + ("" if i in (via, safe) and Handler.owner else f"?key={Handler.key}")
                 Handler.phone.append({"name": name, "url": url, "qr": qr(url)})
                 print(f"{name}で開く  {url}")
         if not ip:
