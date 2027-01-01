@@ -326,6 +326,9 @@ def test_only_owner_skips_the_key():
         assert code(Host="pc.test:8771", X_Forwarded_For="100.64.0.2") == 403
         assert code(**{**me, "Host": "pc.test:8770"}) == 403
         assert code(**{**me, "Host": "evil.test"}) == 403
+        H.safe, H.hosts = "pc.test:8772", H.hosts | {"pc.test:8772"}
+        assert code(**{**me, "Host": "pc.test:8772"}) == 200
+        assert code(**{**me, "Host": "pc.test:8772", "Tailscale_User_Login": "other@test"}) == 403
         H.owner = None
         assert code(**me) == 403
         H.owner = "me@test"
@@ -334,3 +337,19 @@ def test_only_owner_skips_the_key():
         assert not h.mine()
     finally:
         srv.shutdown()
+
+
+def test_only_saved_results_stay(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "JOBS", tmp_path)
+    monkeypatch.setattr(server, "KEEP_OLD", 2)
+    for i in range(6):
+        d = tmp_path / f"2027010{i}-000000-aa"
+        d.mkdir()
+        (d / "meta.json").write_text(server.json.dumps({"id": d.name, "name": "円", "state": "done" if i != 5 else "fail", "best": 0 if i != 5 else None, "tries": [], **({"saved": True} if i == 1 else {})}), encoding="utf-8")
+    q = server.Queue(1)
+    assert sorted(q.jobs) == ["20270101-000000-aa", "20270104-000000-aa"]           # 保存したものと、一番新しい成功だけ
+    assert len(list((tmp_path / "old").iterdir())) == 2
+    assert q.keep("20270104-000000-aa", "いい走り") and not q.keep("nai", "")
+    q.tidy()
+    assert q.jobs["20270104-000000-aa"]["title"] == "いい走り"
+    assert server.Queue(1).jobs["20270104-000000-aa"]["saved"]
