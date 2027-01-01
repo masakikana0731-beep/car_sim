@@ -17,6 +17,8 @@ python -m http.server 8766 --directory evsim
 - Three.js 0.160.0 は、元のツールと同じく jsdelivr から読み込みます（ネット接続が必要です）。
 - 保存先は localStorage のキー `evsim.v1` です。初回だけ、元ツールの `evlayout.v1` があれば読み込みます。
 
+PC の Python で重い計算をして同じ画面で見る方法は [pc/README.md](pc/README.md)。
+
 ## できること
 
 1. **3Dレイアウト**：元ツールの機能はすべてそのまま使えます（部品配置、干渉、車両運動、車両設定）。

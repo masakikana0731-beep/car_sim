@@ -1,0 +1,6 @@
+# 14自由度の走行は numpy だけで動く。下の3つは最短ラップ（casadi）と電池（pybamm・CoolProp）に使う。確かめた版：2027-01-01
+numpy>=2.0
+scipy>=1.14
+casadi>=3.7
+pybamm>=26.0
+CoolProp>=7.0

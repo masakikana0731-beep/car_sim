@@ -56,6 +56,8 @@ python example_sweep.py
 - 取ったコースを使うときは `evsim.run(runs, course_files=["../../courses/suzuka.json"])`
 - 実走の記録に合わせる・合わせた値をシムや画面に戻す：`tools/python/PC_PYTHON.md`
 
+重い計算（14自由度の1周・最短ラップ・電池と冷却）を PC で行い、同じ画面で見るには [pc/README.md](pc/README.md)。
+
 ## 5. 解析の道具（コマンド）
 
 ```bat
