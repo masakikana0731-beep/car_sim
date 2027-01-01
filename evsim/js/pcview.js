@@ -4,7 +4,7 @@
 //  ラップ・区間タイム・ロガー・集計は、ブラウザ版と同じコードがその P を見て計算する。
 import { createRun } from './run.js';
 import { massProps } from './mass.js';
-import { nearest, extGeo } from './track.js';
+import { nearest, extGeo, COURSES } from './track.js';
 import { GEO } from './phonelog.js';
 import { TH } from './thermal.js';
 import { BRK, FUEL, iceDisp } from './ext.js';
@@ -165,7 +165,7 @@ const CSS = `#pcDlg{border:1px solid var(--line);border-radius:12px;background:v
 #pcDlg .pcR b{flex:1;min-width:150px}#pcDlg progress{width:100%;height:8px}#pcDlg small{color:var(--mute)}#pcDlg .pcK{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px}#pcDlg svg{width:100%;height:auto;display:block}#pcDlg svg text{fill:var(--mute);font-size:11px}
 #pcDlg .pcL{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}#pcDlg .pcL i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}#pcDlg input{width:64px}#pcDlg summary{cursor:pointer;padding:6px 0}#pcDlg .pcQ{width:200px;height:200px;display:block}#pcDlg .pcB{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13px;margin:8px 0}#pcDlg .pcB i{grid-column:1/-1;height:8px;min-width:2px;border-radius:4px;background:var(--mintInk)}
 #pcDlg .pcT{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0 10px;position:sticky;top:-16px;background:var(--panel,Canvas);padding:6px 0;z-index:1}#pcDlg .pcT button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}#pcDlg .pcT button[aria-selected=true]{background:var(--mintInk);border-color:var(--mintInk);color:var(--panel,#fff)}
-#pcDlg .pcN{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}#pcDlg .pcN b{font-size:14px}#pcDlg .pcN small{grid-column:1}#pcDlg .pcN .btn{grid-column:2;grid-row:1/3;min-height:40px}#pcDlg .pcG{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:2px 12px}#pcDlg .pcG>summary{font-weight:700;min-height:28px;padding:10px 0}#pcDlg .pcA{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:color-mix(in srgb,var(--mintInk) 10%,transparent);border-radius:10px;padding:10px 12px}#pcDlg .pcA b{flex:1;min-width:150px}#pcDlg .pcL2{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center}#pcDlg .pcL2 select{width:100%;min-width:0;min-height:40px}#pcDlg .pcM summary{font-size:12px;color:var(--mute)}#pcDlg .pcLap{font-size:20px;font-weight:700}` + DCSS;
+#pcDlg .pcN{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}#pcDlg .pcN b{font-size:14px}#pcDlg .pcN small{grid-column:1}#pcDlg .pcN .btn{grid-column:2;grid-row:1/3;min-height:40px}#pcDlg .pcG{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:2px 12px}#pcDlg .pcG>summary{font-weight:700;min-height:28px;padding:10px 0}#pcDlg .pcA{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:color-mix(in srgb,var(--mintInk) 10%,transparent);border-radius:10px;padding:10px 12px}#pcDlg .pcA b{flex:1;min-width:150px}#pcDlg .pcL2{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center}#pcDlg .pcL2 select{width:100%;min-width:0;min-height:40px}#pcDlg .pcM summary{font-size:12px;color:var(--mute)}#pcDlg .pcH{border:1px solid var(--mintInk);border-radius:12px;padding:4px 12px;margin-bottom:10px}#pcDlg .pcH .pcJ{border:0}#pcDlg .pcH>small{display:block;margin-top:8px;color:var(--mintInk);font-weight:700}#pcDlg .pcG>summary small{font-weight:400;display:block;padding-left:14px}#pcDlg .pcI{border-top:1px solid var(--line)}#pcDlg .pcI>summary{display:grid;grid-template-columns:1fr auto;gap:0 10px;align-items:center;min-height:44px;list-style:none;font-size:14px}#pcDlg .pcI>summary::-webkit-details-marker{display:none}#pcDlg .pcI>summary::after{content:'開く';font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:8px;padding:5px 9px;grid-column:2;grid-row:1}#pcDlg .pcI[open]>summary::after{content:'閉じる'}#pcDlg .pcI>.pcJ{border:0;padding-top:0}#pcDlg .pcO{padding-left:12px}#pcDlg .pcLap{font-size:20px;font-weight:700}` + DCSS;
 const COL = ['var(--mintInk)', '#e07b00', '#7b8794', '#3b7dd8'];
 
 /** 折れ線の図（結果の report.charts の1つ） */
@@ -268,19 +268,30 @@ export async function initPc(api) {
   let first = true, jobs = [], now = 'res', pickA = null, pickB = 'web', tok = 0;
   const $ = s => D.querySelector(s), msg = s => { $('#pcMsg').textContent = s; }, view = rep => { $('#pcMain').hidden = rep; $('#pcRep').hidden = !rep; D.scrollTop = 0; };
   const line = t => t.state === 'ok' ? `${t.lap.toFixed(2)} 秒` : t.state === 'ng' ? (/はみ出した/.test(t.why) ? 'はみ出し' : '走り切れず') : t.state === 'run' ? `${Math.round(t.p * 100)}%` : '待ち';
+  const lapOf = m => RUNS.includes(m.kind || 'lap14') && m.best != null ? m.tries[m.best].lap : null;
+  const when = m => { const g = /^(\d+)-(\d+)-(\d+) (\d+:\d+)/.exec(m.created || ''), d = new Date(); return !g ? esc(m.created) : +g[1] === d.getFullYear() && +g[2] === d.getMonth() + 1 && +g[3] === d.getDate() ? `今日 ${g[4]}` : `${+g[2]}/${+g[3]} ${g[4]}`; };
+  /** 結果のまとまり：車とコース。コースを走らない計算は「車を調べた結果」 */
+  const group = m => { const [car, ...q] = m.name.split('：'), c = COURSES.filter(c => q.join('：').startsWith(c.name)).sort((a, b) => b.name.length - a.name.length)[0]; return m.kind === 'course' ? { n: 'コースを調べた結果' } : c ? { n: `${car}：${c.name}`, track: c.track } : { n: `${car}：車を調べた結果` }; };
   let timer = 0;
   async function list() {
     clearTimeout(timer); if (!D.open) return;
     try {
       const J = await call('');
       jobs = J; if (first) { first = false; if (!J.length && (info || past.length) && now === 'res') tab(info ? 'ask' : 'dif'); }
-      const card = m => { const k = m.kind || 'lap14', lap = k === 'lap14', ok = m.best != null, go = RUNS.includes(k), b = (x, t, c = '') => `<button class="btn${c}" data-x="${x}" data-id="${esc(m.id)}">${t}</button>`, p = m.tries.reduce((a, t) => a + (t.state === 'ok' || t.state === 'ng' ? 1 : t.p), 0) / m.tries.length, t = ok && go ? m.tries[m.best].lap : null;
+      const card = (m, big) => { const k = m.kind || 'lap14', lap = k === 'lap14', ok = m.best != null, go = RUNS.includes(k), b = (x, t, c = '') => `<button class="btn${c}" data-x="${x}" data-id="${esc(m.id)}">${t}</button>`, p = m.tries.reduce((a, t) => a + (t.state === 'ok' || t.state === 'ng' ? 1 : t.p), 0) / m.tries.length, t = ok && go ? m.tries[m.best].lap : null;
         const more = (ok && go ? b('cmp', 'ブラウザ版と並べて再生') : '') + (info ? (ok ? b('save', 'ファイルに保存') + (info.own ? b(m.picked ? 'unpick' : 'pick', m.picked ? '公開版から外す' : '公開版に載せる') : '') : '') + (m.state === 'run' ? '' : b('del', '削除')) : m.local ? b('forget', 'この端末から消す') : '');
-        return `<div class="pcJ"><div class="pcR"><b>${esc(m.name)}</b>${t ? `<span class="pcLap num">${t.toFixed(2)} 秒</span>` : ''}</div><small>${esc(NAMES[k])}・${esc(m.created)}</small>
+        return `<div class="pcJ">${big ? `<div class="pcR"><b>${esc(NAMES[k])}</b>${t ? `<span class="pcLap num">${t.toFixed(2)} 秒</span>` : ''}</div><small>${esc(m.name)}・${when(m)}</small>` : ''}
         ${m.state === 'run' ? `<div class="pcR"><progress value="${p}" style="flex:1"></progress><small>計算中 ${Math.round(p * 100)}%</small>${b('del', '中止')}</div>` : ''}${ok ? `<div class="pcR">${go ? b('play', '▶ 走りを見る', ' pri') + b('dif', '差を見る') + b('rep', 'グラフ') : b('rep', '結果を見る', ' pri')}</div>` : m.state === 'run' ? '' : `<small>${{ stop: '途中で止まりました', fail: lap ? 'どれも走り切れませんでした' : esc(m.tries[0].why) }[m.state] || ''}</small>`}
-        ${more || lap ? `<details class="pcM" data-d="${esc(m.id)}"${opened.has(m.id) ? ' open' : ''}><summary>その他</summary>${lap ? `<small>グリップの使い方ごと：${m.tries.map(t => `${Math.round(t.use * 100)}%＝${line(t)}`).join('、')}</small>` : ''}<div class="pcR">${more}</div></details>` : ''}</div>`; };
-      const A = J.filter(m => RUNS.includes(m.kind || 'lap14')), B = J.filter(m => !A.includes(m)), opened = new Set([...D.querySelectorAll('.pcM[open]')].map(e => e.dataset.d));
-      $('#pcList').innerHTML = (A.length ? `<h4>走りの結果</h4>${A.map(card).join('')}` : '') + (B.length ? `<h4>調べた結果</h4>${B.map(card).join('')}` : '') || `<p class="msg">まだ結果はありません。${info ? '「計算する」から頼むと、ここに出ます。' : ''}</p>`;
+        ${more || lap ? `<details class="pcM" ${keepOpen("m" + m.id)}><summary>その他</summary>${lap ? `<small>グリップの使い方ごと：${m.tries.map(t => `${Math.round(t.use * 100)}%＝${line(t)}`).join('、')}</small>` : ''}<div class="pcR">${more}</div></details>` : ''}</div>`; };
+      // 計算中と一番新しい結果だけを大きく出し、残りは車とコースごとに畳む。同じ計算のくり返しは、新しい1件の下にしまう
+      const opened = new Set([...D.querySelectorAll('#pcList details[open]')].map(e => e.dataset.d)), keepOpen = d => `data-d="${esc(d)}"${opened.has(d) ? ' open' : ''}`, ok = m => m.best != null;
+      const live = J.filter(m => m.state === 'run'), top = J.find(ok), bad = J.filter(m => m.state !== 'run' && !ok(m)), rest = J.filter(m => ok(m) && m !== top && m.state !== 'run'), gs = new Map();
+      for (const m of rest) { const g = group(m).n; gs.has(g) || gs.set(g, []); gs.get(g).push(m); }
+      const item = (m, old = []) => `<details class="pcI" ${keepOpen('i' + m.id)}><summary><span>${esc(NAMES[m.kind || 'lap14'])}${lapOf(m) ? ` <b class="num">${lapOf(m).toFixed(2)} 秒</b>` : ''}<small style="display:block">${when(m)}${/×(\d+)$/.test(m.name) ? `・${m.name.match(/×(\d+)$/)[1]} 回くり返し` : ''}</small></span></summary>${card(m)}</details>${old.length ? `<details class="pcM pcO" ${keepOpen('o' + m.id)}><summary>同じ計算の前の結果（${old.length} 件）</summary>${old.map(x => item(x)).join('')}</details>` : ''}`;
+      const fold = ([g, L]) => { const ks = new Map(); for (const m of L) { const k = m.kind || 'lap14'; ks.has(k) || ks.set(k, []); ks.get(k).push(m); } const S = [...ks.values()].sort((a, b) => RUNS.includes(b[0].kind || 'lap14') - RUNS.includes(a[0].kind || 'lap14'));
+        return `<details class="pcG" ${keepOpen('g' + g)}><summary>${esc(g)}<small>${L.length} 件・最新 ${when(L[0])}</small></summary>${S.map(([m, ...old]) => item(m, old)).join('')}</details>`; };
+      $('#pcList').innerHTML = (live.length ? `<div class="pcH"><small>計算中</small>${live.map(m => card(m, 1)).join('')}</div>` : '') + (top ? `<div class="pcH"><small>いちばん新しい結果</small>${card(top, 1)}</div>` : '') + (gs.size ? `<h4>これまでの結果（押すと開く）</h4>${[...gs].map(fold).join('')}` : '')
+        + (bad.length ? `<details class="pcM" ${keepOpen('bad')} style="margin-top:10px"><summary>うまくいかなかった計算（${bad.length} 件）</summary>${bad.map(m => card(m, 1)).join('')}</details>` : '') || `<p class="msg">まだ結果はありません。${info ? '「計算する」から頼むと、ここに出ます。' : ''}</p>`;
       if (J.some(m => m.state === 'run')) timer = setTimeout(list, 1500);
     } catch (e) { msg('PC につながりません：' + e.message); timer = setTimeout(list, 5000); }
   }
@@ -302,11 +313,11 @@ export async function initPc(api) {
   const label = m => `${NAMES[m.kind || 'lap14']}・${m.name}`;
   async function dif() {
     const my = ++tok, box = $('#pcDif'); let J = jobs; if (!J.length) try { J = jobs = await call(''); } catch (e) { } if (my !== tok) return;
-    const L = [...past.map(p => ({ id: p.id, t: `${p.pc ? 'PC' : 'ブラウザ'} ${p.at}　${p.name} ${p.lap ? p.lap.toFixed(2) + ' 秒' : ''}` })), ...J.filter(m => RUNS.includes(m.kind || 'lap14') && m.best != null).map(m => ({ id: m.id, t: `PC　${label(m)} ${m.tries[m.best].lap?.toFixed(2) ?? ''} 秒` }))];
+    const L = [...past.map(p => ({ id: p.id, g: 'ブラウザで走った記録', track: p.track, t: `${p.name}${p.lap ? ` ${p.lap.toFixed(2)} 秒` : ''}（${p.at}）` })), ...J.filter(m => lapOf(m)).map(m => { const g = group(m); return { id: m.id, g: 'PC計算　' + g.n, track: g.track, t: `${NAMES[m.kind || 'lap14']} ${lapOf(m).toFixed(2)} 秒（${when(m)}）` }; })];
     if (!L.length) { box.innerHTML = '<p class="msg">くらべる走りがまだありません。ブラウザで「走らせる」を最後まで行うか、PC で走りを計算すると、ここで差を見られます。</p>'; return; }
-    if (!L.some(x => x.id === pickA)) pickA = L[0].id; const br = pickA[0] === 'r'; if (pickB === 'web' ? br : pickB === pickA || !L.some(x => x.id === pickB)) pickB = br ? L.find(x => x.id !== pickA)?.id : 'web';
-    const o = (A, v) => A.map(x => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.t)}</option>`).join('');
-    box.innerHTML = `<div class="pcL2"><label for="pcA">この走り</label><select class="inp" id="pcA">${o(L, pickA)}</select><label for="pcB">相手</label><select class="inp" id="pcB">${o([...(br ? [] : [{ id: 'web', t: 'ブラウザ版（同じ車と設定）' }]), ...L.filter(x => x.id !== pickA)], pickB)}</select></div><div id="pcMap"><p class="msg"></p></div>`;
+    if (!L.some(x => x.id === pickA)) pickA = L[0].id; const br = pickA[0] === 'r', tr = L.find(x => x.id === pickA).track, near = x => !tr || !x.track || x.track === tr; if (pickB === 'web' ? br : pickB === pickA || !L.some(x => x.id === pickB && near(x))) pickB = br ? L.find(x => x.id !== pickA && near(x))?.id : 'web';
+    const o = (A, v) => [...new Set(A.map(x => x.g))].map(g => `<optgroup label="${esc(g)}">${A.filter(x => x.g === g).map(x => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.t)}</option>`).join('')}</optgroup>`).join('');
+    box.innerHTML = `<div class="pcL2"><label for="pcA">この走り</label><select class="inp" id="pcA">${o(L, pickA)}</select><label for="pcB">相手</label><select class="inp" id="pcB">${o([...(br ? [] : [{ id: 'web', g: 'おすすめ', t: 'ブラウザ版（同じ車と設定）' }]), ...L.filter(x => x.id !== pickA && near(x))], pickB)}</select></div><div id="pcMap"><p class="msg"></p></div>`;
     $('#pcA').onchange = e => { pickA = e.target.value; dif(); }; $('#pcB').onchange = e => { pickB = e.target.value; dif(); };
     const say = t => { const p = $('#pcMap .msg'); if (p && my === tok) p.textContent = t; };
     if (!pickB) return say('くらべる相手がまだありません。設定を変えてもう一度最後まで走らせると、前の走りとの差を見られます。');
