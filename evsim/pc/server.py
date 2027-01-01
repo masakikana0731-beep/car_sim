@@ -333,6 +333,8 @@ class Handler(SimpleHTTPRequestHandler):
     q: Queue
     key: str | None
     hosts: set[str]
+    via: str | None = None           # Tailscale の中継のアドレスと、この PC の持ち主のアカウント
+    owner: str | None = None
     phone: list[dict] = []           # スマホで開くアドレス（この PC の画面にだけ渡す）
 
     def log_message(self, *a):
@@ -356,12 +358,18 @@ class Handler(SimpleHTTPRequestHandler):
         """この PC のブラウザか。Tailscale の中継（tailscale serve）を通ったものは 127.0.0.1 から来るが、スマホとして扱う。"""
         return self.client_address[0] in ("127.0.0.1", "::1") and not any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "Tailscale-User-Login"))
 
+    def mine(self) -> bool:
+        """Tailscale の中継を通ってきた、持ち主と同じアカウントの端末か。合言葉は要らない。
+        名前は中継が付ける（外から付けた同じ見出しは中継が消す）。中継はこの PC の中から来るので、Wi-Fi から直接来たものは信じない。"""
+        return bool(self.via and self.owner and self.client_address[0] in ("127.0.0.1", "::1") and (self.headers.get("Host") or "").lower() == self.via
+                    and (self.headers.get("Tailscale-User-Login") or "").lower() == self.owner)
+
     def gate(self) -> bool:
         """よそのページからの操作と、合言葉のない端末を断る。"""
         if (self.headers.get("Host") or "").lower() not in self.hosts:
             self.reply(403, {"err": "このアドレスでは開けません"})
             return False
-        if not self.local():
+        if not self.local() and not self.mine():
             if not self.key:
                 self.reply(403, {"err": "start_phone.bat で起動してください"})
                 return False
@@ -444,21 +452,23 @@ def far_ip() -> str | None:
 TS_PORT = 8771
 
 
-def relay(port) -> str | None:
-    """Tailscale の中継（tailscale serve）。設定してあれば、自分の端末だけが通れるアドレスを返す。受信の許可（ファイアウォール）が要らない。
+def relay(port) -> tuple[str | None, str | None]:
+    """Tailscale の中継（tailscale serve）。設定してあれば、自分の端末だけが通れるアドレスと、この PC の持ち主のアカウントを返す。受信の許可（ファイアウォール）が要らない。
     設定は本人が1回だけ行う：tailscale serve --bg --http=8771 http://127.0.0.1:8770"""
     exe = shutil.which("tailscale") or next((p for p in (r"C:\Program Files\Tailscale\tailscale.exe",) if os.path.exists(p)), None)
     if not exe:
-        return None
+        return None, None
     try:
         get = lambda *a: json.loads(subprocess.run([exe, *a, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=8).stdout or "{}")
         web = get("serve", "status").get("Web") or {}
         for host, w in web.items():
             if host.endswith(f":{TS_PORT}") and any(str(h.get("Proxy", "")).endswith(f":{port}") for h in (w.get("Handlers") or {}).values()):
-                return host.lower()
+                st = get("status")
+                own = (st.get("User") or {}).get(str((st.get("Self") or {}).get("UserID"))) or {}
+                return host.lower(), (own.get("LoginName") or "").lower() or None
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    return None
+    return None, None
 
 
 def qr(url) -> str:
@@ -490,12 +500,13 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
     print(f"この PC で開く    http://localhost:{a.port}/")
     if a.lan:
-        via = relay(a.port)
+        via, Handler.owner = relay(a.port)
+        Handler.via = via
         if via:
             Handler.hosts.add(via)
         for name, i in (("スマホ（家でも外でも、Tailscale）", via), ("同じ Wi-Fi のスマホ", ip and f"{ip}:{a.port}"), ("外出先のスマホ（Tailscale、受信の許可が要る）", far and not via and f"{far}:{a.port}")):
             if i:
-                url = f"http://{i}/?key={Handler.key}"
+                url = f"http://{i}/" + ("" if i == via and Handler.owner else f"?key={Handler.key}")
                 Handler.phone.append({"name": name, "url": url, "qr": qr(url)})
                 print(f"{name}で開く  {url}")
         if not ip:

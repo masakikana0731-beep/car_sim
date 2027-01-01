@@ -250,6 +250,7 @@ ${!info ? '' : `
     } catch (e) { msg('PC につながりません：' + e.message); timer = setTimeout(list, 5000); }
   }
   btn.onclick = () => { view(false); D.showModal(); msg(''); list(); };
+  if (info && !info.own) btn.click();   // スマホから PC につないだときは、結果の一覧から始める
   const make = k => {
     if (k === 'stint') return stintJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
     if (k === 'loss3d') return lossJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName());
