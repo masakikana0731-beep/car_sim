@@ -297,7 +297,7 @@ export function tick(R, dt) {
   if (R.kind === 'course' && !R.sAlong) installCourse(R);
   const n = Math.max(1, Math.round(dt / DT)), h = dt / n, P = R.P;
   for (let k = 0; k < n; k++) {
-    const o = R.driver(h); step(P, h, o, R.env); R.t += h;
+    if (R.feed) R.feed(h); else { const o = R.driver(h); step(P, h, o, R.env); } R.t += h;   // R.feed：PC で計算した記録の再生（pcview.js、2027-01-01）。なければ従来どおり
     if (R.kind === 'course') courseTiming(R);
     if (R.t >= R.nextLog) { logStep(R); R.nextLog += .05; }
     if (R.finished) break;

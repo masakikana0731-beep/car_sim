@@ -1,0 +1,71 @@
+"""python -m pytest pc/test（evsim/ で）。数十秒。casadi・pybamm がなければ、その分は飛ばす。"""
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import course14  # noqa: E402
+import server  # noqa: E402
+
+
+def ring(r=60.0, n=400, hw=5.0):
+    a = np.arange(n) * 2 * math.pi / n
+    c, s, z = np.cos(a), np.sin(a), np.zeros(n)
+    return {"X": list(r * c), "Y": list(r * s), "sinG": list(z), "mu": list(z + 1), "cx": list(r * c), "cy": list(r * s), "nx": list(-c), "ny": list(-s), "hw": list(z + hw)}
+
+
+def job(kind="lap14", **k):
+    return {"format": "evsim-pc-job/1", "kind": kind, "name": "円", "cls": "gr86", "spec": {}, "S": {}, "halfWidth": 0.89, "car": {"m": 1270, "front": 0.53, "h": 0.46, "Iz": 1950, "CdA": 0.6}, "line": ring(), **k}
+
+
+def test_circle_lap_matches_plan_and_steady_state():
+    r = course14.lap(job(), 0.8, back=60)
+    assert r["ok"] and r["offMax"] <= 0
+    L, P = course14.Line(ring()), course14.params_from(job()["car"])
+    V, _, muy = course14.plan(P, L, 0.8)
+    assert r["lap"] == pytest.approx(2 * math.pi * 60 / V.mean(), rel=0.03)
+    c = {k: i for i, k in enumerate(r["cols"])}
+    q = np.array(r["rows"])[-200:]
+    assert q[:, c["ay"]].mean() == pytest.approx((q[:, c["u"]] ** 2).mean() / 60, rel=0.03)          # 横G＝速さ²÷半径
+    assert q[:, [c[f"Fz{i}"] for i in range(4)]].sum(1).mean() == pytest.approx(1270 * 9.81, rel=0.03)   # 輪荷重の合計＝車重
+
+
+def test_grade_slows_the_car():
+    car = course14.CourseCar(course14.params_from({}))
+    x = car.initial_state(20)
+    a = car.derivatives(0, x, {})[course14.U]
+    car.sin_grade = 0.1
+    assert a - car.derivatives(0, x, {})[course14.U] == pytest.approx(0.981)
+
+
+def test_check_rejects_bad_jobs():
+    assert server.check(job())["kind"] == "lap14"
+    for bad in (job(cls="m3"), job("nope"), {**job(), "format": "x"}, job(halfWidth="1"), job(line={**ring(), "hw": [1]}), job(halfWidth=float("nan"))):
+        with pytest.raises(ValueError):
+            server.check(bad)
+    assert "log" not in server.check(job(log="/etc/passwd"))
+
+
+def test_minlap_circle():
+    pytest.importorskip("casadi")
+    import minlap
+    u, f = np.linspace(3, 50, 12), [0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1]
+    circ = [9.0 * math.sqrt(1 - q * q) for q in f for _ in u]
+    j = job("minlap", V=[20.0] * 400, K=[1 / 60] * 400, lapPlan=18.8, ggv={"vtop": 49, "u": list(u), "f": f, "ay": [9.0] * 12, "ax": circ, "bx": circ})
+    r = minlap.solve(j, step=3.0)
+    # 一定の横G で円を回るなら、いちばん内側がいちばん速い：T＝2π√(r/ay)
+    inner = 60 - (5 - 0.89 - 0.1)
+    assert r["ok"] and r["lap"] == pytest.approx(2 * math.pi * math.sqrt(inner / 9.0), rel=0.02)
+
+
+def test_battery_heat_balance():
+    pytest.importorskip("CoolProp")
+    import battery
+    t = np.arange(0, 600, 0.5)
+    b = {"kwh": 60, "V": 350, "R": 0.05, "soc0": 0.9, "T0": 25, "cb": 1000, "kgPerKwh": 6.5}
+    c = {"UAb": 0.0, "uaK": 1, "UAch": 0, "Tch": 20, "Tbt": 25, "Qb": 80, "lpm": 20, "vol": 8}
+    o = battery.loop({"bat": b, "cool": c}, t, lambda i, T: 5000.0)
+    assert o[-1, 0] - 25 == pytest.approx(5000 * t[-1] / (1000 * 6.5 * 60), rel=1e-6)                 # 冷却なし：発熱÷熱容量
