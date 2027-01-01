@@ -192,3 +192,40 @@ def test_road_dries_after_rain():
     H = [{"T": 20, "rh": 50, "wind": 3, "sun": 0.6, "rain": 5 if i == 1 else 0} for i in range(8)]
     w = weather.road(H)
     assert w[0] == (0.0, 0.0) and w[1][0] > 0.3 and w[1][1] >= 5 and w[-1] == (0.0, 0.0)
+
+
+TY = dict(PCX1=1.65, PDX1=1.2, PDX2=-.08, PEX1=-.6, PKX1=26, PKX3=.2, RBX1=12, RBX2=10, PCY1=1.45, PDY1=1.15, PDY2=-.1, PEY1=-.8, PEY2=.1, PKY1=21, PKY2=1.8, RBY1=10, RBY2=8, Fz0=3100)
+CH = dict(m=1270, L=2.575, a=1.21, h=.46, T=1.535, R=.315, Iz=1950, It=1.1, CdA=.6, ClA=0, clF=.45, crr=.01, bF=.72, steer=.63, ms=1114, arm=.4, rsF=.535, rcF=.075, rcR=.075, FzF=3302, FzR=2927, sig=.45, share=0, lsdF=[0, 1], lsdR=[0, 2], u=[3, 20, 40, 60], Fmax=[7000, 6000, 3500, 2200], tF=TY, tR=TY)
+
+
+TIRE_JS = [[3100, 0.05, 0.03, 2998.26, 1426.17], [4500, -0.1, 0.02, -5081.72, 893.18], [1500, 0.02, -0.12, 394.22, -1783.71]]
+
+
+def test_tyre_matches_browser():
+    """tire_mf.js の mfForces と同じ値（node で計算した控え）。"""
+    import tyre
+    for Fz, k, a, X, Y in TIRE_JS:
+        fx, fy = tyre.force(TY, Fz, k, a)
+        assert fx == pytest.approx(X, abs=0.5) and fy == pytest.approx(Y, abs=0.5)
+
+
+def test_envelope_balance():
+    pytest.importorskip("casadi")
+    import envelope
+    lat, fix, free, a4 = envelope.problem(CH, "ay"), *(envelope.problem(CH, "brk", q) for q in ("fixed", "free", "abs"))
+    assert 0.9 < lat(30)["ay"] < 1.2
+    x, y, z = fix(30)["ax"], free(30), a4(30)["ax"]
+    assert z <= y["ax"] + 1e-3 <= x + 2e-3 < -0.9
+    # まっすぐのとき、一番よく止まる配分は、荷重の割合とほぼ同じ
+    g = -y["ax"]
+    assert y["bF"] == pytest.approx((2 * CH["FzF"] + CH["m"] * 9.81 * g * CH["h"] / CH["L"]) / (CH["m"] * 9.81), abs=0.03)
+
+
+def test_abs_beats_locked_wheels():
+    pytest.importorskip("control")
+    import abs_design as A
+    k = 0.85 * A.peak(CH)
+    K = A.gain(A.plant(CH, 20, -k), 0.05)[0]
+    lock, ab = A.stop(CH, k, "lock", v0=15)[0], A.stop(CH, k, "abs", ([5, 50], [K, K]), v0=15)[0]
+    assert ab < 0.8 * lock
+    assert all(A.yaw(CH, 30).poles().real < 0)
