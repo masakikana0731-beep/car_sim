@@ -287,6 +287,13 @@ def test_elevation_and_bank():
     k = dict(map(tuple, r["kpis"]))
     assert k["形の検査"] == "問題なし"
     assert float(k["曲がりでの左右の傾き：平均／いちばん助けになる所／いちばん逆向きの所"].split("／")[0]) == pytest.approx(5, abs=.3)
+    # 北半分が急な斜面にかかっている：ありえない傾きは出さず、注意を出す
+    def cliff(k_, z, x, y):
+        h, lat = get(k_, z, x, y), np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (y + (np.arange(256) + .5) / 256) / 2 ** z))))
+        return h + np.where(lat > g["lat0"], 1., 0.)[:, None] * (h - 100) * 20
+    k = dict(map(tuple, course.build(dict(line=L, geo=g, closed=True, Z=np.zeros(n), K=np.full(n, 1 / R)), cliff)["kpis"]))
+    assert "注意" in k
+    assert all(abs(float(v.strip(" %"))) < 15 for v in k["曲がりでの左右の傾き：平均／いちばん助けになる所／いちばん逆向きの所"].split("／"))
 
 
 def test_parquet_round_trip(tmp_path):

@@ -22,6 +22,7 @@ from common import chart, run, say
 CACHE = Path(__file__).resolve().parent / "cache"
 URL = "https://cyberjapandata.gsi.go.jp/xyz/{k}/{z}/{x}/{y}.png"
 LAYERS = (("dem1a_png", 17, "1 m"), ("dem5a_png", 15, "5 m"), ("dem_png", 14, "10 m"))      # 細かい順。ない場所は次を使う
+BANK_MAX = 0.15                      # 道の左右の傾きとして認める上限
 RE, D = 6378137.0, math.pi / 180
 
 
@@ -135,21 +136,32 @@ def build(job, get=tile):
     if np.isfinite(side[0.0]).mean() < 0.9:
         raise RuntimeError("この場所の標高が取れませんでした")
     tot = s[-1] + (math.hypot(a["cx"][0] - a["cx"][-1], a["cy"][0] - a["cy"][-1]) if job["closed"] else 0)
+    # 左右の差が道としてありえない所（15% 超）は、道の位置が少しずれて、横の斜面や擁壁を読んでいる。前後ごと外して、つなぐ
+    raw = (side[0.8] - side[-0.8]) / (1.6 * a["hw"][i])
+    odd = ~(np.abs(raw) < BANK_MAX)
+    odd = np.convolve(odd, np.ones(3), "same") > 0.5
+    lost = float(odd.mean() * 100)
+    if (~odd).sum() < 20:
+        raise RuntimeError("道の位置と標高が合わず、ほとんどの場所で読めませんでした")
+    for q in side:
+        side[q] = np.where(odd, np.nan, side[q])
+    gap = np.interp(s, s[i], odd.astype(float)) > 0.01
     f = {q: smooth(s[i], z, job["closed"], tot) for q, z in side.items()}
     z = f[0.0](s)
     grade = f[0.0](s, 1) * 100
     bank = (f[0.8](s) - f[-0.8](s)) / (1.6 * a["hw"]) * 100                   # ＋：左が高い
     now = np.array(job["Z"], float)
+    bank = np.where(gap, 0.0, bank)
     d = (z - z.mean()) - (now - now.mean())
     n10 = max(1, int(round(10 / max(np.median(ds), 0.1))))
     gn = np.gradient(np.convolve(np.pad(now, n10 // 2, mode="edge"), np.ones(n10) / n10, "same")[n10 // 2:][:len(now)], s) * 100      # 10 m でならす
     edge = slice(None) if job["closed"] else slice(n10, -n10)
     k = np.array(job["K"], float)
-    turn = np.abs(k) > 1 / 200
+    turn = (np.abs(k) > 1 / 200) & ~gap
     good = -np.sign(k) * bank                                                 # ＋：曲がりの内側が低い（助けになる向き）
     share = {n: float((used == n).mean() * 100) for n in ("1 m", "5 m", "10 m") if (used == n).any()}
-    kp = [["道の長さ（中心／ライン）", f"{S['len']:.0f}／{S['line']:.0f} m"], ["道幅：平均／いちばん狭い所", f"{S['wmean']:.1f}／{S['wmin']:.1f} m"], ["形の検査", ("問題なし" if S["simple"] and not S["fold"] else "／".join(([] if S["simple"] else ["中心線が自分と交わる"]) + ([f"内側の端が折れ返る所 {S['fold']} か所"] if S["fold"] else [])))], ["ラインが道の端を越える量（車幅は含まない）", f"{max(S['out'], 0):.2f} m"],
-          ["標高の細かさ", "、".join(f"{n} {v:.0f}%" for n, v in share.items())], ["高低差：標高タイル／今のデータ", f"{np.ptp(z):.1f}／{np.ptp(now):.1f} m"], ["標高の差（平均をそろえて）：ふつう／最大", f"{np.sqrt((d ** 2).mean()):.2f}／{np.abs(d).max():.2f} m"], ["勾配の急な所（上から 0.5%）：標高タイル／今のデータ", f"{np.percentile(np.abs(grade[edge]), 99.5):.1f}／{np.percentile(np.abs(gn[edge]), 99.5):.1f} %"],
+    kp = ([["注意", f"道の {lost:.0f}% で、道の位置と標高が合わない（横の斜面を読んでいる）。勾配と左右の傾きは信用できません"]] if lost > 10 else []) + [["道の長さ（中心／ライン）", f"{S['len']:.0f}／{S['line']:.0f} m"], ["道幅：平均／いちばん狭い所", f"{S['wmean']:.1f}／{S['wmin']:.1f} m"], ["形の検査", ("問題なし" if S["simple"] and not S["fold"] else "／".join(([] if S["simple"] else ["中心線が自分と交わる"]) + ([f"内側の端が折れ返る所 {S['fold']} か所"] if S["fold"] else [])))], ["ラインが道の端を越える量（車幅は含まない）", f"{max(S['out'], 0):.2f} m"],
+          ["標高の細かさ", "、".join(f"{n} {v:.0f}%" for n, v in share.items())], ["読めなかった割合（左右の差が 15% を超え、外した所）", f"{lost:.0f} %"], ["高低差：標高タイル／今のデータ", f"{np.ptp(z):.1f}／{np.ptp(now):.1f} m"], ["標高の差（平均をそろえて）：ふつう／最大", f"{np.sqrt((d ** 2).mean()):.2f}／{np.abs(d).max():.2f} m"], ["勾配の急な所（上から 0.5%）：標高タイル／今のデータ", f"{np.percentile(np.abs(grade[edge]), 99.5):.1f}／{np.percentile(np.abs(gn[edge]), 99.5):.1f} %"],
           ["曲がりでの左右の傾き：平均／いちばん助けになる所／いちばん逆向きの所", f"{good[turn].mean():+.1f}／{good[turn].max():+.1f}／{good[turn].min():+.1f} %" if turn.any() else "—"]]
     if job.get("ggv"):
         import minlap
@@ -165,7 +177,7 @@ def build(job, get=tile):
         if base["ok"] and hill["ok"] and both["ok"]:
             kp += [["最短ラップの計画：今のデータ → 標高を替える → 傾きも入れる", f"{base['lap']:.2f} → {hill['lap']:.2f} → {both['lap']:.2f} 秒"]]
     return {"kpis": kp, "charts": [chart("標高", "距離 [m]", "m", s, ["標高タイル", z - z.min()], ["今のデータ", now - now.min()]), chart("勾配", "距離 [m]", "%", s, ["標高タイル", grade], ["今のデータ", gn]), chart("左右の傾き（＋＝左が高い）", "距離 [m]", "%", s, ["傾き", bank])],
-            "notes": ["出典：国土地理院の標高タイル。地面をレーザーで測ったもので、道の縁石や舗装の細かい段は読み取れません。", "左右の傾きは、道幅の8割の2点の高さの差です。標高の誤差（目安 0.1〜0.3 m）が、幅10 m の道で 1〜3% の傾きに当たるので、値は目安です。木や橋の下では外れます。", "ブラウザ版のコースのデータは変えていません。"]}
+            "notes": ["出典：国土地理院の標高タイル。地面をレーザーで測ったもので、道の縁石や舗装の細かい段は読み取れません。", "左右の傾きは、道幅の8割の2点の高さの差です。標高の誤差（目安 0.1〜0.3 m）が、幅10 m の道で 1〜3% の傾きに当たるので、値は目安です。木や橋の下では外れます。", "左右の差が大きすぎて外した所は、標高は前後からつなぎ、左右の傾きは 0 で描いています。", "ブラウザ版のコースのデータは変えていません。"]}
 
 
 if __name__ == "__main__":
