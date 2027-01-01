@@ -13,23 +13,24 @@ const TJ = 80, NV = 64, NF = 81, CACHE = new Map();
 
 export function emapDevice(v) { return v.dev || ((v.etaM ?? .9) < .9 ? 'IGBT' : 'SiC'); }
 // 軸ごとの表。key＝モーター定数・素子・軸の大きさ
-function axleMap(Q, ref, k, dev, Fmax, vmax) {
-  const key = JSON.stringify([Q.pp, Q.psi, Q.ld, Q.lq, Q.rs, Q.imax, Q.ocv_nom, Q.lqs, Q.tmag, dev, k.toFixed(4), Math.round(Fmax), Math.round(vmax)]);
+//  tj・vk・nv・nf（2027-01-01）：素子の温度・電池電圧の倍率・表の細かさ。PC の計算（pc/loss3d.py）に渡す表を作るときだけ変える。既定は前と同じ
+function axleMap(Q, ref, k, dev, Fmax, vmax, tj = TJ, vk = 1, nv = NV, nf = NF) {
+  const key = JSON.stringify([Q.pp, Q.psi, Q.ld, Q.lq, Q.rs, Q.imax, Q.ocv_nom, Q.lqs, Q.tmag, dev, k.toFixed(4), Math.round(Fmax), Math.round(vmax), tj, vk, nv, nf]);
   if (CACHE.has(key)) return CACHE.get(key);
-  const dv = LT.deviceOf(dev, Q, INV_DATA), fsw = Q.fsw * 1e3, pw = new Float64Array(72), pd = new Float64Array(72), Vdc = Q.ocv_nom;
-  const rw = Q.rw, Gr = Q.gear, eta = Q.geff, dV = vmax / (NV - 1), dF = 2 * Fmax / (NF - 1), P = new Float64Array(NV * NF), Li = new Float64Array(NV * NF), Lm = new Float64Array(NV * NF);
-  for (let a = 0; a < NV; a++) for (let b = 0; b < NF; b++) {
+  const dv = LT.deviceOf(dev, Q, INV_DATA), fsw = Q.fsw * 1e3, pw = new Float64Array(72), pd = new Float64Array(72), Vdc = Q.ocv_nom * vk;
+  const rw = Q.rw, Gr = Q.gear, eta = Q.geff, dV = vmax / (nv - 1), dF = 2 * Fmax / (nf - 1), P = new Float64Array(nv * nf), Li = new Float64Array(nv * nf), Lm = new Float64Array(nv * nf);
+  for (let a = 0; a < nv; a++) for (let b = 0; b < nf; b++) {
     const vv = a * dV, F = (-Fmax + b * dF) / k;   // 1台ぶんの駆動力
     const T = F >= 0 ? F * rw / (Gr * eta) : F * rw * eta / Gr, wm = vv / rw * Gr, op = LT.motorOp(Q, T, wm, Vdc);
-    const [ps, pdd] = LT.lossAt(dv, fsw, op.I, Math.min(op.M, Q.mmax), op.phi, Vdc, TJ, TJ, pw, pd);
-    P[a * NF + b] = k * (op.Pac + 6 * (ps + pdd));   // 電池端子の電力（軸ぜんぶ、W）
-    Li[a * NF + b] = k * 6 * (ps + pdd); Lm[a * NF + b] = k * Math.max(0, op.Pac - T * wm);   // 損失（W）：インバーター、モーター（熱の計算に使う、C3）
+    const [ps, pdd] = LT.lossAt(dv, fsw, op.I, Math.min(op.M, Q.mmax), op.phi, Vdc, tj, tj, pw, pd);
+    P[a * nf + b] = k * (op.Pac + 6 * (ps + pdd));   // 電池端子の電力（軸ぜんぶ、W）
+    Li[a * nf + b] = k * 6 * (ps + pdd); Lm[a * nf + b] = k * Math.max(0, op.Pac - T * wm);   // 損失（W）：インバーター、モーター（熱の計算に使う、C3）
   }
   const m = { P, Li, Lm, dV, dF, Fmax, vmax };
   CACHE.set(key, m); return m;
 }
 // 車の表：軸ごとに {k, map}。エンジン車・駆動軸なしは null
-export function buildEmap(S, drv, R) {
+export function buildEmap(S, drv, R, ...grid) {
   const v = S.veh; if (v.pt === 'ice') return null;
   const dev = emapDevice(v), vmax = Math.max(20, v.vmax / 3.6 * 1.05);
   const ax = [[v.pF, v.tqF], [v.pR, v.tqR]].map(([p, tq], i) => {
@@ -40,7 +41,7 @@ export function buildEmap(S, drv, R) {
     const k = Math.max((p || 0) / ref.P, (tq || 0) / fref, sh * (v.rgP || 0) / ref.P, .05);
     // 表の駆動力の範囲：駆動の最大（トルク上限）と回生の最大（回生電力の上限を低速で使う力）の大きいほう、余裕 1.3 倍
     const Fmax = 1.3 * Math.max((tq || 0) / R, (v.rgP || 0) * 1000 / 3, 2000);
-    return { k, map: axleMap(Q, ref, k, dev, Fmax, vmax) };
+    return { k, map: axleMap(Q, ref, k, dev, Fmax, vmax, ...grid) };
   });
   return { dev, ax };
 }

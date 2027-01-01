@@ -7,7 +7,6 @@ shift：燃費寄りの変速の回転（上げる・下げる）を変え、WLT
 """
 from __future__ import annotations
 
-import copy
 import json
 import os
 import queue
@@ -24,11 +23,22 @@ SETUP = [("kf", "前ばね", 0.25, "{:.1f} N/mm"), ("kr", "後ばね", 0.25, "{:
 SHIFT = [("ecoUp", "上げる回転（アクセル0）", 1200, 2400, 1800), ("ecoUpK", "上げる回転の増え方（全開で＋）", 1200, 4200, 3000), ("ecoDn", "下げる回転（アクセル0）", 900, 1500, 1100), ("ecoDnK", "下げる回転の増え方（全開で＋）", 500, 2400, 1500)]
 
 
+def node() -> str | None:
+    """Node.js の場所。PC に入っていればそれ、なければ pip で入れた nodejs-wheel-binaries のもの。"""
+    try:
+        import nodejs_wheel
+        d = Path(nodejs_wheel.__file__).parent
+        own = next((str(p) for p in (d / "node.exe", d / "bin" / "node") if p.exists()), None)
+    except ImportError:
+        own = None
+    return shutil.which("node") or own
+
+
 class Pool:
     """Node を必要な数だけ起こしておき、走りを渡す。"""
     def __init__(self, n):
         self.q: queue.Queue = queue.Queue()
-        self.ps = [subprocess.Popen([shutil.which("node"), str(HERE / "tune_run.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8") for _ in range(n)]
+        self.ps = [subprocess.Popen([node(), str(HERE / "tune_run.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8") for _ in range(n)]
         for p in self.ps:
             threading.Thread(target=self.work, args=(p,), daemon=True).start()
 

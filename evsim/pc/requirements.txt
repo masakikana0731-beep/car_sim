@@ -8,3 +8,4 @@ segno>=1.6          # スマホ用の QR コード
 rainflow>=3.2
 fatpack>=0.7
 optuna>=4.0
+nodejs-wheel-binaries>=22   # 自動探索が使う Node.js（PC に入っていれば、そちらを使う）

@@ -123,3 +123,27 @@ def test_search_finds_the_minimum():
     log, _ = tune.search({"a": (0, 10, 8), "b": (-5, 5, 4)}, lambda r, base: r, lambda X: [(x["a"] - 3) ** 2 + x["b"] ** 2 for x in X], 80, 8)
     assert log[0][0] == {"a": 8, "b": 4}                 # 1回目は今の値
     assert min(q[1] for q in log) < 1.0
+
+
+def test_heat_state_continues():
+    import heat
+    t = list(np.arange(0, 60.01, 0.05))
+    w = lambda p: [p * v for v in t]
+    j = {"reps": 2, "t": t, "u": [30.0] * len(t), "Es": [w(4000)] * 4, "Eb": [w(20000)] * 2, "Fz": [[3000.0] * len(t)] * 4, "air": {"Ta": 20, "Tr": 20},
+         "tyre": {"lo": 45, "hi": 95, "cold": 0.004, "hot": 0.003, "C": 8000, "a": 4, "b": 1.2, "hr": 15, "kw": 1e-8, "wl": 0.04, "T0": 60, "kPa": 230}, "brake": {"on": 450, "full": 650, "duct": 1, "mF": 7, "mR": 5, "c": 460, "eps": 0.55, "A": 0.15, "floor": 0.65, "T0": 80}}
+    _, two, W2 = heat.solve(j)
+    heat.solve({**j, "reps": 1})
+    _, b, W1 = heat.solve({**j, "reps": 1}, heat.solve.state)               # 1回ずつ2回 ＝ 2回続けて
+    assert b["S"][-1] == pytest.approx(two["S"][-1]) and b["D"][-1] == pytest.approx(two["D"][-1]) and W1 == pytest.approx(W2)
+
+
+def test_loss_table_fixed_matches_hand():
+    import loss3d
+    Tj, Vk, nv, nf = [20, 180], [0.8, 1.2], 3, 5
+    # 損失が温度に比例する作り物の表：P = 20000 + 50×Tj、速度・駆動力によらない
+    P = [20000 + 50 * T for T in Tj for _ in range(2 * nv * nf)]
+    j = {"reps": 1, "t": list(range(101)), "v": [20] * 101, "F": [[1000] * 101], "P": [24.0] * 101, "Tj": Tj, "Vk": Vk, "nv": nv, "nf": nf, "ax": [{"k": 1, "dV": 20, "Fmax": 5000, "P": P, "Li": [0] * len(P), "Lm": [0] * len(P)}],
+         "bat": {"kwh": 60, "V": 350, "R": 0.05, "soc0": 0.9, "T0": 25, "cb": 1000, "kgPerKwh": 6.5}, "cool": {"Tbt": 25, "Qb": 80}, "th": {"Rj": .02, "Cj": 250, "Rw": .012, "Cw": 5000, "Cc": 20000, "UA0": 50, "UAv": 8, "UAb": 300, "Ta": 25}}
+    o, *_ = loss3d.solve(j, fixed=True)
+    assert o[:, 0] == pytest.approx(24000)                                  # 80 ℃ の値
+    assert loss3d.solve(j)[0][-1, 0] < 24000                                # 素子が冷えていれば減る

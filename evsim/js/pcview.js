@@ -8,6 +8,8 @@ import { nearest } from './track.js';
 import { TH } from './thermal.js';
 import { BRK } from './ext.js';
 import { inverterEval } from './inverter.js';
+import { buildEmap } from './emap.js';
+import { driveAxles } from './spec.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r5 = A => Array.from(A, x => +x.toFixed(5));
@@ -50,6 +52,21 @@ export function heatJob(R, reps, name) {
     tyre: { lo: K.win[0], hi: K.win[1], cold: K.cold, hot: K.hot, C: K.C, a: K.a, b: K.b, hr: K.hr, kw: K.kw, wl: K.wl, T0: K.win[0] + 15, kPa: R.S.veh.pTire ?? 230 }, brake: { on: B.on, full: B.full, duct: B.duct, mF: X.br.md[0], mR: X.br.md[1], c: BRK.c, eps: BRK.eps, A: BRK.A, floor: BRK.floor, T0: 80 }, air: { Ta: X.wx.airT, Tr: X.wx.trackT } };
 }
 
+/** 素子の温度と電池の電圧も軸にした損失の表（loss3d.py）。[温度][電圧][車速][駆動力] の順 */
+export const LOSS_AX = { Tj: [25, 60, 100, 140, 175], Vk: [.8, .9, 1, 1.1], nv: 24, nf: 33 };
+export function lossJob(R, reps, name) {
+  const J = batteryJob(R, reps, name), P = R.P, L = R.log.filter(r => r.meas), g = LOSS_AX, drv = driveAxles(R.S), r0 = x => Math.round(Math.max(-9e6, Math.min(9e6, x || 0))), M = g.Tj.map(t => g.Vk.map(v => buildEmap(R.S, drv, P.R, t, v, g.nv, g.nf).ax));
+  const ax = [0, 1].filter(i => M[0][0][i]), key = ['FxF', 'FxR'];
+  return { ...J, kind: 'loss3d', v: L.map(r => +(r.v / 3.6).toFixed(3)), F: ax.map(i => L.map(r => +r[key[i]].toFixed(1))), Tj: g.Tj, Vk: g.Vk, nv: g.nv, nf: g.nf,
+    ax: ax.map(i => { const m = M[0][0][i], all = k => M.flatMap(a => a.flatMap(b => Array.from(b[i].map[k], r0))); return { k: m.k, dV: m.map.dV, Fmax: m.map.Fmax, P: all('P'), Li: all('Li'), Lm: all('Lm') }; }),
+    th: { Rj: TH.Rj, Cj: TH.Cj, Rw: TH.Rw, Cw: TH.Cw, Cc: TH.Cc, UA0: TH.UA0, UAv: TH.UAv, UAb: TH.UAb, Ta: R.S.veh.airT ?? 25 } };
+}
+/** 周回を重ねたときのタイム（stint.py）。直前に走ったコースの計画（最短ラップ）と熱を合わせて渡す */
+export function stintJob(R, reps, name) {
+  if (!R || R.kind !== 'course' || !R.res?.lap && !(R.log || []).length) throw new Error('先に、周回コースを最後まで走らせてください');
+  const S = JSON.parse(JSON.stringify(R.S)), H = heatJob(R, reps, name), L = R.log.filter(r => r.meas), ev = !R.P.ice, fu = R.P.ext?.fu;
+  return { ...minlapJob(S, { ...R.spec, laps: 1 }, name), kind: 'stint', name: H.name, S: null, reps, heat: H, lap0: L.at(-1).t - L[0].t, mass: R.P.m, fuel: ev || !fu ? 0 : fu.L * .745 * (L.at(-1).t - L[0].t) / R.t, ev: ev ? batteryJob(R, 1, name) : null };
+}
 /** インバーターの寿命（life.py）に渡す仕事。素子の温度の時系列は、ブラウザ版の評価（inverter.js）の値 */
 export async function lifeJob(R, name) {
   if (!R || R.pc || !R.finished || R.failed || R.P.ice) throw new Error('先に、EV でコースか台上を最後まで走らせてください');
@@ -127,7 +144,7 @@ const readFile = async f => {
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', life: 'インバーターの寿命', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -142,12 +159,12 @@ export async function initPc(api) {
    <div id="pcMain">${!info ? `<p class="msg">PC の Python で計算した結果を見ます。PC の画面の「保存」で作ったファイルを選ぶと、ここで再生できます。ファイルはこの端末の中だけで使い、どこにも送りません。</p><div class="pcR"><button class="btn pri" data-x="file">結果のファイルを開く</button><input type="file" id="pcFile" hidden></div>` : `<p class="msg">いま選んでいる車とコースを PC で計算します。計算中もブラウザ版は使えます。</p>
    <div class="pcJ"><div class="pcR"><b>14自由度で走らせる</b>${go('lap14', '計算する')}</div><small>GR86 と周回コース。3〜6分</small></div>
    <div class="pcJ"><div class="pcR"><b>最短ラップの最適化</b>${go('minlap', '計算する')}</div><small>ラインと速さを同時に決める。全車種、周回コース。数秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>タイヤとブレーキの温度</b><label>くり返し <input class="inp" id="pcRepsH" type="number" min="1" max="50" value="10"> 回</label>${go('heat', '計算する')}</div><small>直前に最後まで走らせた走りを続けて流す。全車種。数秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>タイヤとブレーキの温度</b><label>くり返し <input class="inp" id="pcRepsH" type="number" min="1" max="50" value="10"> 回</label>${go('heat', '温度')}${go('stint', 'タイムの変化')}</div><small>直前に最後まで走らせた走りを続けて流す。「タイムの変化」は、タイヤの熱・摩耗、燃料の減り、電池の出力制限で、周ごとのタイムがどう変わるかを出す（周回コース）。数秒〜1分</small></div>
    <div class="pcJ"><div class="pcR"><b>ラップのぶれ幅</b>${go('lapspread', '計算する')}</div><small>グリップや車重などの推定値を同時に振り、どれが一番効くかを見る。全車種、周回コース。数十秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。数秒〜1分</small></div>`}
+   <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}${go('loss3d', '電費の変化')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。「電費の変化」は、素子の温度と電池の電圧で損失が変わる分を入れる。数秒〜1分</small></div>`}
 ${!info ? '' : `
    <div class="pcJ"><div class="pcR"><b>インバーターの寿命</b>${go('life', '計算する')}</div><small>直前に最後まで走らせた EV の素子の温度から、何 km もつかを規格の数え方（ASTM E1049）で出す。数秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。Node.js が要る。2〜10分</small></div>`}
+   <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。2〜10分</small></div>`}
    ${info ? phone() : ''}<p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
   document.body.append(D);
   const pf = D.querySelector('#pcFile'); if (pf) pf.onchange = async () => { const f = pf.files[0]; pf.value = ''; if (f) try { const r = await readFile(f); await store.put(r); msg(`「${r.meta.name}」を開きました`); list(); } catch (e) { msg(e.message); } };
@@ -171,6 +188,8 @@ ${!info ? '' : `
   }
   btn.onclick = () => { view(false); D.showModal(); msg(''); list(); };
   const make = k => {
+    if (k === 'stint') return stintJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
+    if (k === 'loss3d') return lossJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName());
     if (k === 'life') return lifeJob(api.run(), api.ranName());
     if (k === 'shift') return tuneJob(JSON.parse(JSON.stringify(api.S())), {}, api.name(), k);
     if (k === 'heat') return heatJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
