@@ -1,0 +1,348 @@
+"""PC で Python の計算を並行して回し、結果をいつもの画面で見るためのサーバー。
+
+    python pc/server.py            この PC のブラウザだけ（http://localhost:8770）
+    python pc/server.py --lan      同じ Wi-Fi のスマホからも見る（合言葉つきのアドレスが表示される）
+
+Python 3.10 以上と numpy だけで動く。画面（evsim/）をそのまま配り、/api/ で仕事の受付と結果の受け渡しをする。
+計算は course14.py を別プロセスで動かすので、画面の操作やブラウザ版の計算とは並行に進む。結果は pc/jobs/ に残る。
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import importlib.util
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+JOBS = HERE / "jobs"
+PICKED = ROOT / "results"            # 公開版に載せると決めた結果だけを置く（git には入れない）
+USES = [0.76, 0.80, 0.84, 0.87]      # グリップをどこまで使うか。並行して走らせ、道から OFF_MAX 以内で走り切った中でいちばん速いものを結果にする
+OFF_MAX = 0.5
+KINDS = {                            # 計算の種類：動かすファイル、要るライブラリ、画面の名前
+    "lap14": ("course14.py", ("numpy",), "14自由度で走らせる"),
+    "minlap": ("minlap.py", ("numpy", "scipy", "casadi"), "最短ラップの最適化"),
+    "battery": ("battery.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度（連続走行）"),
+}
+MAX_BODY = 4_000_000
+LINE_KEYS = ("X", "Y", "sinG", "mu", "cx", "cy", "nx", "ny", "hw")
+
+
+def num(v) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not abs(v) < 1e7:
+        raise ValueError("数でない値があります")
+    return float(v)
+
+
+def nums(d, keys) -> dict:
+    return {k: num((d or {}).get(k)) for k in keys}
+
+
+def arr(v, lo, hi) -> list:
+    if not isinstance(v, list) or not lo <= len(v) <= hi:
+        raise ValueError("データの長さが合いません")
+    return [num(x) for x in v]
+
+
+def check(job) -> dict:
+    """受け取った仕事から、決まった項目だけを取り出す（数でないもの、大きすぎるものは断る）。"""
+    if not isinstance(job, dict) or job.get("format") != "evsim-pc-job/1":
+        raise ValueError("format は evsim-pc-job/1")
+    kind, spec = job.get("kind", "lap14"), job.get("spec") or {}
+    if kind not in KINDS:
+        raise ValueError("知らない計算です")
+    miss = missing(kind)
+    if miss:
+        raise ValueError("PC に " + "、".join(miss) + " がありません。pip install -r pc/requirements.txt を実行してください")
+    out = {"format": "evsim-pc-job/1", "kind": kind, "name": str(job.get("name", ""))[:80], "cls": str(job.get("cls", ""))[:20], "spec": spec if len(json.dumps(spec)) < 4000 else {}, "S": job.get("S")}
+    if kind == "battery":
+        t = arr(job.get("t"), 20, 60000)
+        reps = int(num(job.get("reps")))
+        if not 1 <= reps <= 50 or t[-1] - t[0] < 10 or (t[-1] - t[0]) * reps > 6 * 3600:
+            raise ValueError("くり返しの回数か時間が範囲の外です")
+        return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
+                "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
+    if kind == "lap14" and out["cls"] != "gr86":
+        raise ValueError("14自由度の車両モデルがあるのは、今は GR86 だけです")
+    line = job.get("line") or {}
+    n = len(line.get("X") or [])
+    out.update(car=nums(job.get("car"), ("m", "front", "h", "Iz", "CdA")), halfWidth=num(job.get("halfWidth")), line={"X": arr(line.get("X"), 200, 20000), **{k: arr(line.get(k), n, n) for k in LINE_KEYS[1:]}})
+    if kind == "minlap":
+        g = job.get("ggv") or {}
+        u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
+        out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))
+        out.update(V=arr(job.get("V"), n, n), K=arr(job.get("K"), n, n), lapPlan=num(job.get("lapPlan")),
+                   ggv={"vtop": num(g.get("vtop")), "u": u, "f": f, "ay": arr(g.get("ay"), len(u), len(u)), "ax": arr(g.get("ax"), len(u) * len(f), len(u) * len(f)), "bx": arr(g.get("bx"), len(u) * len(f), len(u) * len(f))})
+    return out
+
+
+def missing(kind) -> list[str]:
+    return [m for m in KINDS[kind][1] if importlib.util.find_spec(m) is None]
+
+
+class Queue:
+    """仕事の列。候補を1つずつ別プロセスに渡し、同時に workers 本まで動かす。"""
+    def __init__(self, workers: int):
+        self.lock, self.jobs, self.procs = threading.RLock(), {}, {}
+        self.todo: list[tuple[str, int]] = []
+        self.wake = threading.Condition(self.lock)
+        JOBS.mkdir(exist_ok=True)
+        for d in sorted(JOBS.iterdir()):
+            try:
+                m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+                if m["state"] == "run":
+                    m["state"] = "stop"
+                    self.settle(m)                  # 途中で止めても、終わった分は使う
+                self.jobs[m["id"]] = m
+            except (OSError, ValueError, KeyError):
+                pass
+        for k in range(workers + 1):            # 最後の1本は、すぐ終わる計算だけを受け持つ（長い走行の後ろで待たせない）
+            threading.Thread(target=self.work, args=(k == workers,), daemon=True).start()
+
+    def save(self, m):
+        (JOBS / m["id"] / "meta.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+
+    def add(self, job) -> dict:
+        jid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+        (JOBS / jid).mkdir()
+        uses = USES if job["kind"] == "lap14" else [1.0]
+        for k, u in enumerate(uses):
+            (JOBS / jid / f"in{k}.json").write_text(json.dumps({**job, "use": u}, ensure_ascii=False), encoding="utf-8")
+        m = {"id": jid, "name": job["name"], "created": time.strftime("%Y-%m-%d %H:%M"), "state": "run", "best": None,
+             "kind": job["kind"], "tries": [{"use": u, "p": 0, "state": "wait"} for u in uses]}
+        with self.lock:
+            self.jobs[jid] = m
+            self.save(m)
+            self.todo += [(jid, k) for k in range(len(uses))]
+            self.wake.notify_all()
+        return m
+
+    def work(self, quick: bool):
+        while True:
+            with self.lock:
+                mine = lambda: next((i for i, (j, _) in enumerate(self.todo) if (self.jobs.get(j, {}).get("kind") != "lap14") == quick), None)
+                while mine() is None:
+                    self.wake.wait()
+                jid, k = self.todo.pop(mine())
+                m = self.jobs.get(jid)
+                if not m or m["state"] != "run":
+                    continue
+                q = m["tries"][k]
+                q["state"], q["t0"] = "run", time.time()
+                env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8"}
+                d = JOBS / jid
+                p = self.procs[(jid, k)] = subprocess.Popen([sys.executable, str(HERE / KINDS[m.get("kind", "lap14")][0]), str(d / f"in{k}.json"), str(d / f"out{k}.json")],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+            for ln in p.stdout:
+                try:
+                    q["p"] = json.loads(ln)["p"]
+                except (ValueError, KeyError):
+                    pass
+            err = p.stderr.read()
+            p.wait()
+            with self.lock:
+                self.procs.pop((jid, k), None)
+                if m["state"] != "run":
+                    continue
+                q["sec"] = round(time.time() - q.pop("t0"), 1)
+                try:
+                    r = json.loads((d / f"out{k}.json").read_text(encoding="utf-8"))
+                    off = r["offMax"] is not None and r["offMax"] > OFF_MAX
+                    q.update(state="ok" if r["ok"] and not off else "ng", lap=r["lap"], offMax=r["offMax"], why=r["fail"] or (f"道から {r['offMax']} m はみ出した" if off else None))
+                except (OSError, ValueError):
+                    q.update(state="ng", why=(err.strip().splitlines() or ["計算が止まりました"])[-1][:200])
+                if all(t["state"] in ("ok", "ng") for t in m["tries"]):
+                    m["state"] = "done" if self.settle(m) else "fail"
+                self.save(m)
+
+    def drop(self, jid) -> bool:
+        if self.jobs.get(jid, {}).get("picked"):
+            self.pick(jid, False)
+        with self.lock:
+            m = self.jobs.pop(jid, None)
+            if not m:
+                return False
+            m["state"] = "stop"
+            self.todo = [t for t in self.todo if t[0] != jid]
+            ps = [p for (j, _), p in self.procs.items() if j == jid]
+        for p in ps:
+            p.kill()
+        for p in ps:
+            p.wait()
+        shutil.rmtree(JOBS / jid, ignore_errors=True)
+        return True
+
+    @staticmethod
+    def settle(m) -> bool:
+        good = [i for i, t in enumerate(m["tries"]) if t["state"] == "ok"]
+        m["best"] = min(good, key=lambda i: m["tries"][i]["lap"] or 0) if good else None
+        return bool(good)
+
+    def load(self, jid) -> dict | None:
+        m = self.jobs.get(jid)
+        if not m or m.get("best") is None:
+            return None
+        d, k = JOBS / m["id"], m["best"]
+        job = json.loads((d / f"in{k}.json").read_text(encoding="utf-8"))
+        return {"format": "evsim-pc-result/1", "meta": m, "job": {x: job[x] for x in ("name", "cls", "spec", "S")}, "result": json.loads((d / f"out{k}.json").read_text(encoding="utf-8"))}
+
+    def pick(self, jid, on: bool) -> bool:
+        """公開版に載せる結果を選ぶ・外す。evsim/results/ に、画面がそのまま読める形で置く。"""
+        r = self.load(jid)
+        if not r:
+            return False
+        with self.lock:
+            PICKED.mkdir(exist_ok=True)
+            r["meta"]["picked"] = on
+            f = PICKED / f"{jid}.js"
+            if on:
+                f.write_text("export default " + json.dumps(r, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+            else:
+                f.unlink(missing_ok=True)
+            self.save(r["meta"])
+            L = [m for m in sorted(self.jobs.values(), key=lambda m: m["id"], reverse=True) if m.get("picked")]
+            (PICKED / "index.js").write_text("export default " + json.dumps(L, ensure_ascii=False) + ";\n", encoding="utf-8")
+        return True
+
+    def stop_all(self):
+        for p in list(self.procs.values()):
+            p.kill()
+
+
+class Handler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json"}
+    q: Queue
+    key: str | None
+    hosts: set[str]
+
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def reply(self, code, obj=None, raw: bytes | None = None, head: dict | None = None):
+        b = raw if raw is not None else json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        for k, v in (head or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(b)
+
+    def gate(self) -> bool:
+        """よそのページからの操作と、合言葉のない端末を断る。"""
+        if (self.headers.get("Host") or "").lower() not in self.hosts:
+            self.reply(403, {"err": "このアドレスでは開けません"})
+            return False
+        if self.key and self.client_address[0] not in ("127.0.0.1", "::1"):
+            u = urlsplit(self.path)
+            if secrets.compare_digest((parse_qs(u.query).get("key") or [""])[0].encode(), self.key.encode()):
+                self.send_response(302)
+                self.send_header("Set-Cookie", f"evsim_pc={self.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            c = re.search(r"(?:^|;\s*)evsim_pc=([\w-]+)", self.headers.get("Cookie") or "")
+            if not c or not secrets.compare_digest(c[1].encode(), self.key.encode()):
+                self.reply(403, {"err": "PC に表示された合言葉つきのアドレスで開いてください"})
+                return False
+        return True
+
+    def do_GET(self):
+        if not self.gate():
+            return
+        p = urlsplit(self.path).path
+        if p == "/api/info":
+            return self.reply(200, {"app": "evsim-pc/1", "kinds": {k: {"name": v[2], "missing": missing(k)} for k, v in KINDS.items()}})
+        if p == "/api/jobs":
+            with self.q.lock:
+                return self.reply(200, sorted(self.q.jobs.values(), key=lambda m: m["id"], reverse=True))
+        g = re.fullmatch(r"/api/jobs/([\w-]+)", p)
+        if g:
+            r = self.q.load(g[1])
+            return self.reply(200, r) if r else self.reply(404, {"err": "結果がありません"})
+        if p.startswith("/api/") or p.startswith("/pc/"):
+            return self.reply(404, {"err": "ありません"})
+        super().do_GET()
+
+    def do_HEAD(self):
+        if self.gate():
+            super().do_HEAD()
+
+    def do_POST(self):
+        if not self.gate():
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        if self.headers.get("X-Evsim") != "1" or not 0 <= n <= MAX_BODY:
+            return self.reply(400, {"err": "受け取れない形です"})
+        body, p = self.rfile.read(n), urlsplit(self.path).path
+        if p == "/api/jobs":
+            try:
+                return self.reply(200, self.q.add(check(json.loads(body))))
+            except (ValueError, TypeError) as e:
+                return self.reply(400, {"err": str(e)})
+        g = re.fullmatch(r"/api/jobs/([\w-]+)/delete", p)
+        if g:
+            return self.reply(200 if self.q.drop(g[1]) else 404, {})
+        g = re.fullmatch(r"/api/jobs/([\w-]+)/(pick|unpick)", p)
+        if g:
+            return self.reply(200 if self.q.pick(g[1], g[2] == "pick") else 404, {})
+        self.reply(404, {"err": "ありません"})
+
+
+def lan_ip() -> str | None:
+    """この PC の Wi-Fi 側のアドレス（通信はしない。経路を調べるだけ）。"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description="evsim を PC で計算して、いつもの画面で見る")
+    ap.add_argument("--lan", action="store_true", help="同じ Wi-Fi の端末からも開けるようにする")
+    ap.add_argument("--port", type=int, default=8770)
+    ap.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) - 1)), help="同時に計算する本数")
+    a = ap.parse_args()
+    ip = lan_ip() if a.lan else None
+    Handler.q = Queue(a.workers)
+    Handler.key = None
+    Handler.hosts = {f"{h}:{a.port}" for h in ("localhost", "127.0.0.1", *([ip] if ip else []))}
+    if a.lan:
+        kf = JOBS / "key.txt"
+        if not kf.exists():
+            kf.write_text(secrets.token_urlsafe(9), encoding="utf-8")
+        Handler.key = kf.read_text(encoding="utf-8").strip()
+    srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
+    print(f"この PC で開く    http://localhost:{a.port}/")
+    if a.lan:
+        print(f"スマホで開く      http://{ip}:{a.port}/?key={Handler.key}" if ip else "Wi-Fi のアドレスが分かりませんでした")
+    print(f"同時に {a.workers} 本まで計算します。終わるときは Ctrl+C", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        Handler.q.stop_all()
+
+
+if __name__ == "__main__":
+    main()
