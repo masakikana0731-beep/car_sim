@@ -301,3 +301,36 @@ def test_parquet_round_trip(tmp_path):
     import cli
     cli.write({"cols": ["t", "u"], "rows": [[0, 1.5], [1, 2.5]]}, tmp_path / "a.parquet")
     assert pq.read_table(tmp_path / "a.parquet").to_pydict() == {"t": [0, 1], "u": [1.5, 2.5]}
+
+
+def test_only_owner_skips_the_key():
+    import threading
+    import urllib.error
+    import urllib.request
+
+    class H(server.Handler):
+        q, key, hosts, via, owner = None, "k", {"pc.test:8771", "pc.test:8770"}, "pc.test:8771", "me@test"
+
+    srv = server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def code(**h):
+        try:
+            return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/api/info", headers={k.replace("_", "-"): v for k, v in h.items()})).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    me = dict(Host="pc.test:8771", X_Forwarded_For="100.64.0.2", Tailscale_User_Login="me@test")
+    try:
+        assert code(**me) == 200
+        assert code(**{**me, "Tailscale_User_Login": "other@test"}) == 403
+        assert code(Host="pc.test:8771", X_Forwarded_For="100.64.0.2") == 403
+        assert code(**{**me, "Host": "pc.test:8770"}) == 403
+        assert code(**{**me, "Host": "evil.test"}) == 403
+        H.owner = None
+        assert code(**me) == 403
+        H.owner = "me@test"
+        h = object.__new__(H)
+        h.client_address, h.headers = ("192.168.0.9", 1), {"Host": "pc.test:8771", "Tailscale-User-Login": "me@test"}
+        assert not h.mine()
+    finally:
+        srv.shutdown()
