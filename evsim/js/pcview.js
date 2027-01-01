@@ -66,7 +66,7 @@ export function attach(R, result) {
 const CSS = `#pcDlg{border:1px solid var(--line);border-radius:12px;background:var(--panel,Canvas);color:inherit;padding:16px;width:min(620px,calc(100vw - 24px));max-height:88vh;overflow:auto;box-sizing:border-box}
 #pcDlg::backdrop{background:#0006}#pcDlg h3{margin:0 0 6px}#pcDlg h4{margin:14px 0 4px;font-size:13px}#pcDlg .pcJ{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:6px}#pcDlg .pcR{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #pcDlg .pcR b{flex:1;min-width:150px}#pcDlg progress{width:100%;height:8px}#pcDlg small{color:var(--mute)}#pcDlg .pcK{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px}#pcDlg svg{width:100%;height:auto;display:block}#pcDlg svg text{fill:var(--mute);font-size:11px}
-#pcDlg .pcL{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}#pcDlg .pcL i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}#pcDlg input{width:64px}`;
+#pcDlg .pcL{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}#pcDlg .pcL i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}#pcDlg input{width:64px}#pcDlg .pcB{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13px;margin:8px 0}#pcDlg .pcB i{grid-column:1/-1;height:8px;min-width:2px;border-radius:4px;background:var(--mintInk)}`;
 const COL = ['var(--mintInk)', '#e07b00', '#7b8794'];
 
 /** 折れ線の図（結果の report.charts の1つ） */
@@ -78,11 +78,13 @@ function chart(c) {
   return `<h4>${esc(c.title)}（縦 ${esc(c.yl)}、横 ${esc(c.xl)}）</h4><div class="pcL">${c.ys.map((y, i) => `<span><i style="background:${COL[i]}"></i>${esc(y[0])}</span>`).join('')}</div>
    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.title)}">${g}${c.ys.map((y, i) => `<polyline fill="none" stroke="${COL[i]}" stroke-width="1.8" points="${y[1].map((v, k) => X(c.x[k]).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
 }
-const report = r => `<div class="pcK">${r.kpis.map(k => `<span>${esc(k[0])}</span><b class="num">${esc(k[1])}</b>`).join('')}</div>${r.charts.map(chart).join('')}${r.notes.map(n => `<p class="msg">${esc(n)}</p>`).join('')}`;
+/** 横棒の図（report.bars の1つ）。items：[名前, 割合 0〜1, 表示] */
+const bars = c => `<h4>${esc(c.title)}</h4>${c.items.map(b => `<div class="pcB"><span>${esc(b[0])}</span><b class="num">${esc(b[2])}</b><i style="width:${Math.min(100, Math.max(0, +b[1] * 100))}%"></i></div>`).join('')}`;
+const report = r => `<div class="pcK">${r.kpis.map(k => `<span>${esc(k[0])}</span><b class="num">${esc(k[1])}</b>`).join('')}</div>${(r.bars || []).map(bars).join('')}${r.charts.map(chart).join('')}${r.notes.map(n => `<p class="msg">${esc(n)}</p>`).join('')}`;
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -97,7 +99,8 @@ export async function initPc(api) {
    <div id="pcMain">${!info ? '<p class="msg">PC の Python で計算し、載せると決めた結果です。</p>' : `<p class="msg">いま選んでいる車とコースを PC で計算します。計算中もブラウザ版は使えます。</p>
    <div class="pcJ"><div class="pcR"><b>14自由度で走らせる</b>${go('lap14', '計算する')}</div><small>GR86 と周回コース。3〜6分</small></div>
    <div class="pcJ"><div class="pcR"><b>最短ラップの最適化</b>${go('minlap', '計算する')}</div><small>ラインと速さを同時に決める。全車種、周回コース。数秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。数秒〜1分</small></div>`}
+   <div class="pcJ"><div class="pcR"><b>ラップのぶれ幅</b>${go('lapspread', '計算する')}</div><small>グリップや車重などの推定値を同時に振り、どれが一番効くかを見る。全車種、周回コース。数十秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。数秒〜1分</small></div>`}
    <p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
   document.body.append(D);
   const $ = s => D.querySelector(s), msg = s => { $('#pcMsg').textContent = s; }, view = rep => { $('#pcMain').hidden = rep; $('#pcRep').hidden = !rep; D.scrollTop = 0; };
@@ -110,15 +113,16 @@ export async function initPc(api) {
       $('#pcList').innerHTML = J.map(m => { const k = m.kind || 'lap14', lap = k === 'lap14', p = m.tries.reduce((a, t) => a + (t.state === 'ok' || t.state === 'ng' ? 1 : t.p), 0) / m.tries.length, b = (x, t, c = '') => `<button class="btn${c}" data-x="${x}" data-id="${esc(m.id)}">${t}</button>`;
         return `<div class="pcJ"><div class="pcR"><b>${esc(m.name)}</b><small>${esc(NAMES[k])}・${esc(m.created)}</small></div>
         ${m.state === 'run' ? `<progress value="${p}"></progress>` : ''}${lap ? `<small>グリップの使い方ごと：${m.tries.map(t => `${Math.round(t.use * 100)}%＝${line(t)}`).join('、')}</small>` : ''}
-        <div class="pcR">${m.best != null ? (lap ? '' : b('rep', '結果', ' pri')) + (k === 'battery' ? '' : b('play', '再生', lap ? ' pri' : '') + b('cmp', 'ブラウザ版と並べて再生')) : `<small>${{ run: '計算中', stop: '途中で止まりました', fail: lap ? 'どれも走り切れませんでした' : esc(m.tries[0].why) }[m.state] || ''}</small>`}${info ? (m.best != null ? b(m.picked ? 'unpick' : 'pick', m.picked ? '公開版から外す' : '公開版に載せる') : '') + b('del', m.state === 'run' ? '中止' : '削除') : ''}</div></div>`; }).join('') || '<p class="msg">まだ結果はありません。</p>';
+        <div class="pcR">${m.best != null ? (lap ? '' : b('rep', '結果', ' pri')) + (k !== 'lap14' && k !== 'minlap' ? '' : b('play', '再生', lap ? ' pri' : '') + b('cmp', 'ブラウザ版と並べて再生')) : `<small>${{ run: '計算中', stop: '途中で止まりました', fail: lap ? 'どれも走り切れませんでした' : esc(m.tries[0].why) }[m.state] || ''}</small>`}${info ? (m.best != null ? b(m.picked ? 'unpick' : 'pick', m.picked ? '公開版から外す' : '公開版に載せる') : '') + b('del', m.state === 'run' ? '中止' : '削除') : ''}</div></div>`; }).join('') || '<p class="msg">まだ結果はありません。</p>';
       if (J.some(m => m.state === 'run')) timer = setTimeout(list, 1500);
     } catch (e) { msg('PC につながりません：' + e.message); timer = setTimeout(list, 5000); }
   }
   btn.onclick = () => { view(false); D.showModal(); msg(''); list(); };
   const make = k => {
-    if (k === 'battery') return batteryJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName());
+    if (k === 'battery' || k === 'batspread') return { ...batteryJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName()), kind: k };
     if (api.kind() !== 'course') throw new Error('コースの走りを選んでください'); if (k === 'lap14' && api.S().cls !== 'gr86') throw new Error('GR86 を選んでください');
-    return (k === 'minlap' ? minlapJob : makeJob)(JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name());
+    const a = [JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name()];
+    return k === 'lap14' ? makeJob(...a) : { ...minlapJob(...a), kind: k };
   };
   D.onclick = async e => {
     if (e.target === D) return D.close(); const b = e.target.closest('[data-x]'); if (!b) return; const a = b.dataset.x, id = b.dataset.id;

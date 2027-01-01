@@ -61,6 +61,26 @@ def test_minlap_circle():
     assert r["ok"] and r["lap"] == pytest.approx(2 * math.pi * math.sqrt(inner / 9.0), rel=0.02)
 
 
+def test_sobol_and_fit():
+    import spread
+    # f = 3a + b² ：分散は a が 9/3、b が 4/45
+    f = lambda x: 3 * x[:, 0] + x[:, 1] ** 2
+    x = spread.sample(60, 3)
+    s, _ = spread.sobol(spread.fit(x, f(x)), 3)
+    v = 3 + 4 / 45
+    assert s == pytest.approx([3 / v, 4 / 45 / v, 0], abs=0.02)
+
+
+def test_grip_scales_circle_lap():
+    pytest.importorskip("casadi")
+    import minlap
+    u, f = np.linspace(3, 50, 12), [0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1]
+    circ = [9.0 * math.sqrt(1 - q * q) for q in f for _ in u]
+    j = job("minlap", V=[20.0] * 400, K=[1 / 60] * 400, lapPlan=18.8, ggv={"vtop": 49, "u": list(u), "f": f, "ay": [9.0] * 12, "ax": circ, "bx": circ})
+    a, b = (minlap.solve(j, step=3.0, mod={"mu": k})["lap"] for k in (1.0, 1.1))
+    assert b / a == pytest.approx(1 / math.sqrt(1.1), rel=0.003)          # 円なら、時間はグリップの平方根に反比例
+
+
 def test_battery_heat_balance():
     pytest.importorskip("CoolProp")
     import battery
