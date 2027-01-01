@@ -9,3 +9,5 @@ rainflow>=3.2
 fatpack>=0.7
 optuna>=4.0
 nodejs-wheel-binaries>=22   # 自動探索が使う Node.js（PC に入っていれば、そちらを使う）
+cantera>=3.1
+meteostat>=2.0

@@ -147,3 +147,48 @@ def test_loss_table_fixed_matches_hand():
     o, *_ = loss3d.solve(j, fixed=True)
     assert o[:, 0] == pytest.approx(24000)                                  # 80 ℃ の値
     assert loss3d.solve(j)[0][-1, 0] < 24000                                # 素子が冷えていれば減る
+
+
+ICE = {"TQ": [[0, 170], [1000, 190], [3700, 250], [5500, 244], [7000, 236], [7500, 215]], "gears": [3.6, 2.2, 1.5, 1.2], "final": 4.1, "eta": 0.88, "redline": 7400, "idle": 800, "disp": 2.4, "etaI": 0.37, "fmepK": 1, "tCut": 0.25}
+
+
+def test_intake_follows_density():
+    pytest.importorskip("cantera")
+    import intake
+    assert intake.ratio(ICE, 25, 99e3, 6000) == pytest.approx(1)
+    assert 0.94 < intake.ratio(ICE, 35, 99e3, 6000) < 0.99      # 暑いと下がる
+    assert intake.ratio(ICE, 25, 90e3, 6000) < 90 / 99          # 摩擦は変わらないので、気圧の比より大きく下がる
+
+
+def test_clutch_heat_matches_energy():
+    """車が重く動かないとみなせるとき、エンジンを落とす滑りの熱は 1/2・J・Δω² に近い（アクセルを戻すまでの分）。"""
+    import clutch
+    b = {"m": 1e7, "R": 0.32, "CdA": 0, "crr": 0, "It": 1}
+    ice = {**ICE, "TQ": [[0, 0.001], [8000, 0.001]], "fmepK": 0}
+    c = clutch.CAP
+    clutch.CAP = 3e5                                             # 最大トルクが 0 に近いので、300 N·m 相当にする
+    try:
+        t, v, rpm, a, Q, *_ = clutch.shift(ice, b, 0, 0.1)
+    finally:
+        clutch.CAP = c
+    dw = (7250 - 7250 * 2.2 / 3.6) * np.pi / 30
+    assert Q == pytest.approx(0.5 * clutch.inertia(ice) * dw ** 2, rel=0.03)
+    assert rpm[-1] == pytest.approx(7250 * 2.2 / 3.6, rel=0.01)
+
+
+def test_warm_starts_cold_and_burns_more():
+    pytest.importorskip("CoolProp")
+    import warm
+    n = 1200
+    j = {"ice": ICE, "t": list(range(n)), "v": [15.0] * n, "rpm": [2000.0] * n, "Tq": [60.0] * n, "thr": [0.3] * n}
+    _, c, _ = warm.solve(j, 0, 0)
+    _, h, _ = warm.solve(j, 88, 0)
+    assert c[0, 0] < 1 and c[-1, 0] > 60 and c[-1, 4] > h[-1, 4]
+    assert h[:, 0].max() < 100                                   # サーモスタットで止まる
+
+
+def test_road_dries_after_rain():
+    import weather
+    H = [{"T": 20, "rh": 50, "wind": 3, "sun": 0.6, "rain": 5 if i == 1 else 0} for i in range(8)]
+    w = weather.road(H)
+    assert w[0] == (0.0, 0.0) and w[1][0] > 0.3 and w[1][1] >= 5 and w[-1] == (0.0, 0.0)
