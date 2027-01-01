@@ -4,3 +4,4 @@ scipy>=1.14
 casadi>=3.7
 pybamm>=26.0
 CoolProp>=7.0
+segno>=1.6          # スマホ用の QR コード
