@@ -52,7 +52,7 @@ def loop(job, t, heat):
 
 
 def electro(job, t, P):
-    """PyBaMM で1セルを解き、本数を掛けて電池全体の発熱にする。返り値：熱の経過、電池の端子電圧、残量、セルの種類。"""
+    """PyBaMM で1セルを解き、本数を掛けて電池全体の発熱にする。返り値：熱の経過、電池の端子電圧、残量、セルの種類、発熱の関数。"""
     import pybamm
     pybamm.set_logging_level("ERROR")
     b = job["bat"]
@@ -86,9 +86,10 @@ def electro(job, t, P):
         print(json.dumps({"p": round(0.15 + 0.27 * (k + 1), 2)}), flush=True)
     Q, V, S = (np.array(a) for a in (Q, V, S))
     at = lambda A, i, T: float(np.interp(T, grid, A[:, i]))
-    o = loop(job, t, lambda i, T: at(Q, i, T) * n)
+    heat = lambda i, T: at(Q, i, T) * n
+    o = loop(job, t, heat)
     Vc = np.array([at(V, i, T) for i, T in enumerate(o[:, 0])])
-    return o, Vc / vn * b["V"], S[1], label
+    return o, Vc / vn * b["V"], S[1], label, heat
 
 
 def simple(job, t, P):
@@ -98,21 +99,24 @@ def simple(job, t, P):
     return loop(job, t, lambda i, T: I[i] ** 2 * b["R"] * float(np.clip(np.exp(0.03 * (25 - T)), 0.6, 3)))
 
 
-def main():
-    job = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    t0 = time.time()
+def series(job):
+    """1回分の電力の記録を、0.5秒おきにして回数だけつなぐ。"""
     lt, lp = np.array(job["t"], float), np.array(job["P"], float)
     lt = lt - lt[0]
     one = np.arange(0, lt[-1], 0.5)
-    lp = np.interp(one, lt, lp)
-    reps = int(job["reps"])
-    P = np.tile(lp, reps)
-    t = np.arange(len(P)) * 0.5
+    P = np.tile(np.interp(one, lt, lp), int(job["reps"]))
+    return np.arange(len(P)) * 0.5, P, one
+
+
+def main():
+    job = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    t0 = time.time()
+    t, P, one = series(job)
     print(json.dumps({"p": 0.1}), flush=True)
     fail, E, label = None, None, "セル"
     S0 = simple(job, t, P)
     try:
-        E, V, soc, label = electro(job, t, P)
+        E, V, soc, label, _ = electro(job, t, P)
     except Exception as e:  # PyBaMM の失敗は理由を画面に出す
         fail = str(e)[:200]
     hit = lambda T: next((f"{t[i] / 60:.1f} 分（{int(t[i] // (len(one) * 0.5)) + 1} 回目）" for i in range(len(t)) if T[i] >= LIM[0]), "届かない")

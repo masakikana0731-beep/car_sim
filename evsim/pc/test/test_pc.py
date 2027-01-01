@@ -61,6 +61,40 @@ def test_minlap_circle():
     assert r["ok"] and r["lap"] == pytest.approx(2 * math.pi * math.sqrt(inner / 9.0), rel=0.02)
 
 
+def test_sobol_and_fit():
+    import spread
+    # f = 3a + b² ：分散は a が 9/3、b が 4/45
+    f = lambda x: 3 * x[:, 0] + x[:, 1] ** 2
+    x = spread.sample(60, 3)
+    s, _ = spread.sobol(spread.fit(x, f(x)), 3)
+    v = 3 + 4 / 45
+    assert s == pytest.approx([3 / v, 4 / 45 / v, 0], abs=0.02)
+
+
+def test_grip_scales_circle_lap():
+    pytest.importorskip("casadi")
+    import minlap
+    u, f = np.linspace(3, 50, 12), [0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1]
+    circ = [9.0 * math.sqrt(1 - q * q) for q in f for _ in u]
+    j = job("minlap", V=[20.0] * 400, K=[1 / 60] * 400, lapPlan=18.8, ggv={"vtop": 49, "u": list(u), "f": f, "ay": [9.0] * 12, "ax": circ, "bx": circ})
+    a, b = (minlap.solve(j, step=3.0, mod={"mu": k})["lap"] for k in (1.0, 1.1))
+    assert b / a == pytest.approx(1 / math.sqrt(1.1), rel=0.003)          # 円なら、時間はグリップの平方根に反比例
+
+
+def test_heat_is_conserved_without_cooling():
+    import heat
+    t = list(np.arange(0, 60.01, 0.05))
+    w = lambda p: [p * v for v in t]
+    j = {"reps": 3, "t": t, "u": [0.0] * len(t), "Es": [w(1000)] * 4, "Eb": [w(20000)] * 2, "Fz": [[3000.0] * len(t)] * 4, "air": {"Ta": 20, "Tr": 20},
+         "tyre": {"lo": 45, "hi": 95, "cold": 0.004, "hot": 0.003, "C": 8000, "a": 0, "b": 0, "hr": 0, "kw": 1e-8, "wl": 0.04, "T0": 60, "kPa": 230}, "brake": {"on": 450, "full": 650, "duct": 0, "mF": 7, "mR": 5, "c": 460, "eps": 0, "A": 0.15, "floor": 0.65, "T0": 80}}
+    n, o, W = heat.solve(server.check({**job("heat"), **j}))
+    sec = n * 3 * heat.DT
+    assert o["T1"][-1] == pytest.approx(60 + 500 * sec / 8000, rel=1e-6)
+    assert heat.SURF * o["S"][-1] + (1 - heat.SURF) * o["B"][-1] == pytest.approx(o["T1"][-1], abs=1.5)      # 差は中の空気にうつった分
+    assert heat.D_SURF * o["D"][-1, 0] + (1 - heat.D_SURF) * o["C"][-1, 0] == pytest.approx(80 + 9000 * sec / (7 * 460), rel=1e-6)
+    assert W == pytest.approx(1e-8 * 1000 * sec)
+
+
 def test_battery_heat_balance():
     pytest.importorskip("CoolProp")
     import battery
