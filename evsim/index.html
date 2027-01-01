@@ -1065,10 +1065,10 @@ function stopSim(){if(!simOn)return;simOn=false;if(bodyKeep){bodyMode=bodyKeep;b
  setView(view);if(sel&&meshes[sel])tc.attach(meshes[sel]);refresh()}
 $('#sGo').onclick=()=>simOn?stopSim():startSim();
 // PC で計算した結果（pc/server.py から開いたときだけ）。計算したときの車を呼び出してから再生する
-initPc({S:()=>S,spec:runSpec,kind:()=>simKind,name:()=>`${S.uCar||PRESETS[S.cls]?.s||S.cls}：${specName(runSpec())}`,
+let pcUi=null;initPc({S:()=>S,spec:runSpec,kind:()=>simKind,name:()=>`${S.uCar||PRESETS[S.cls]?.s||S.cls}：${specName(runSpec())}`,
  run:()=>run,ranName:()=>run?`${PRESETS[run.S.cls]?.s||''}：${specName(run.spec)}`:'',
  async play(job,result,cmp,pcKind){if(simOn)stopSim();if(prep.busy())return;if(JSON.stringify(job.S)!==JSON.stringify(S)){snapshot();restore(JSON.stringify(job.S));setView(view);cmpOptions()}
-  await startSim({spec:job.spec,result,cmp,kind:pcKind})}});$('#vStop').onclick=()=>stopSim();
+  await startSim({spec:job.spec,result,cmp,kind:pcKind})}}).then(x=>pcUi=x);$('#vStop').onclick=()=>stopSim();
 $('#sMul').onchange=e=>simMul=+e.target.value;
 
 // 1フレーム：物理を進めて、姿勢・干渉・表示を更新
@@ -1177,7 +1177,7 @@ function resTable(a,b,course,nameA,nameB){const rows=course==='cyc'?cycRows(a,b)
 function showResults(){if(!run)return;const A=summarize(run).res,B=ghost?summarize(ghost).res:null,course=run.kind==='cyc'?'cyc':!!run.T,r=rec2;
  lastCmp=[{nm:specName(run.spec),cmp:B?cmpName():'',A,B}];const st=A.stops?.at(-1),nm=specName(run.spec),cyc=run.kind==='cyc',cycNote=cyc?`<p class="msg">${run.finished?'':'途中で止めたので、ここまでの値です。'}電費は電池から見た値で、充電の損失を含みません（公表のWLTC電費はコンセントから測るため、その分大きくなります）。${A.ice?'エンジン車の燃費は、車輪の駆動仕事を正味熱効率25%・アイドリング0.7 L/h と仮定して出した目安です。':''}</p>`:'';
  const fail=x=>x&&x.failed?'（コースアウトまたはスピンで中断）':'';
- $('#simRes').innerHTML=`<h3>結果: ${esc(nm)}${run.pc?'（PC計算）':''}</h3>${run.pc?'<p class="msg">「この車」は PC の Python の計算です（'+(run.pc==='minlap'?'最短ラップの最適化。質点の近似なので、実際に走れるタイムではなく計画の上限':'14自由度、タイヤは代表値')+'）。燃料・温度は計算していないので「—」になります。</p>':''}${cycNote}${course===true&&!run.finished?'<p class="msg">途中で止めたので、タイムは出ていません。</p>':''}${A.failed||B?.failed?`<p class="msg" style="color:var(--err)">${A.failed?'この車'+fail(A):''}${B?.failed?'　比較車'+fail(B):''}</p>`:''}
+ $('#simRes').innerHTML=`<h3>結果: ${esc(nm)}${run.pc?'（PC計算）':''}</h3>${run.pc?'<p class="msg">「この車」は PC の Python の計算です（'+(run.pc==='minlap'?'最短ラップの最適化。質点の近似なので、実際に走れるタイムではなく計画の上限':run.pc==='mpc'?'予測制御。車は2輪モデルなので、14自由度より速めに出ることがある':'14自由度、タイヤは代表値')+'）。燃料・温度は計算していないので「—」になります。</p>':''}${cycNote}${course===true&&!run.finished?'<p class="msg">途中で止めたので、タイムは出ていません。</p>':''}${A.failed||B?.failed?`<p class="msg" style="color:var(--err)">${A.failed?'この車'+fail(A):''}${B?.failed?'　比較車'+fail(B):''}</p>`:''}
  ${course===true&&run.X.lapStart==null?'<p class="msg">計測区間に入る前に止めたので、集計する値がありません。</p>':(B?`<p class="msg">比較車：${esc(cmpName())}</p>`:'')+resTable(A,B,course,'この車','比較車')+(course===true&&run.finished?secTable(A,B):'')}
  <table style="margin-top:8px"><tbody>
  ${st?`<tr><td>停止距離（${fx(st.v*3.6)} km/h から）</td><td class="r num">${fx(st.d,1)} m</td></tr>`:''}${A.t100?`<tr><td>0-100 km/h</td><td class="r num">${fx(A.t100,2)} s${B?.t100?'（比較車 '+fx(B.t100,2)+' s）':''}</td></tr>`:''}
@@ -1187,6 +1187,7 @@ function showResults(){if(!run)return;const A=summarize(run).res,B=ghost?summari
  <tr><td>部品の最低地上高（路面から）</td><td class="r num ${r.gmin<0?'up':''}">${fx(r.gmin)} mm</td></tr>
  <tr><td>ストローク範囲</td><td class="r num">${fx(A.minJ)} 〜 +${fx(A.maxJ)} mm</td></tr><tr><td>サス底付き・伸び切り / 車輪の浮き</td><td class="r ${A.bot||A.lift?'up':''}">${A.bot?'あり':'なし'} / ${A.lift?'あり':'なし'}</td></tr></tbody></table>
  <div id="invRes"></div>${course===true?'<p class="msg">コースは計測区間（岡山はコントロールライン間の1周、暗峠はスタート→峠）だけを集計しています。干渉・地上高は▶走らせたときの判定です。</p>':''}`;
+ pcUi?.after(run,ghost,`${PRESETS[run.S.cls]?.s||''}：${nm}`,cmpName(),$('#simRes'));
  measOut=null;if(run.pc){invTok++;invLast=null}else invStart(run,ghost,lastCmp[0]);drawLog()}
 
 // インバーターの損失・温度・寿命（evinv の移植。結果を出したあとに裏で計算）
