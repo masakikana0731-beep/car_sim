@@ -40,6 +40,9 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "heat": ("heat.py", ("numpy",), "タイヤとブレーキの温度"),
     "stint": ("stint.py", ("numpy", "scipy", "casadi"), "周回を重ねたときのタイム"),
     "loss3d": ("loss3d.py", ("numpy", "scipy"), "温度と電圧で変わる電費"),
+    "envelope": ("envelope.py", ("numpy", "casadi"), "4輪の限界とブレーキ配分"),
+    "abs": ("abs_design.py", ("numpy", "scipy", "control"), "ABS の設計と曲がり方の応答"),
+    "mpc": ("mpc.py", ("numpy", "scipy", "casadi", "do_mpc"), "予測制御で走らせる"),
     "intake": ("intake.py", ("numpy", "scipy", "casadi", "cantera"), "気温と気圧の影響"),
     "clutch": ("clutch.py", ("numpy", "scipy"), "変速中の動き"),
     "warm": ("warm.py", ("numpy", "scipy", "CoolProp"), "エンジンの暖まり方"),
@@ -76,6 +79,15 @@ def engine(d) -> dict:
     return {**nums(d, ("final", "eta", "redline", "idle", "disp", "etaI", "fmepK", "tCut")), "gears": arr(d.get("gears"), 2, 12), "TQ": [arr(q, 2, 2) for q in TQ[:60]]}
 
 
+TYRE = ("PCX1", "PDX1", "PDX2", "PEX1", "PKX1", "PKX3", "RBX1", "RBX2", "PCY1", "PDY1", "PDY2", "PEY1", "PEY2", "PKY1", "PKY2", "RBY1", "RBY2", "Fz0")
+
+
+def chassis(d) -> dict:
+    d = d or {}
+    u = arr(d.get("u"), 5, 100)
+    return {**nums(d, ("m", "L", "a", "h", "T", "R", "Iz", "It", "CdA", "ClA", "clF", "crr", "bF", "steer", "ms", "arm", "rsF", "rcF", "rcR", "FzF", "FzR", "sig", "share")), "lsdF": arr(d.get("lsdF"), 2, 2), "lsdR": arr(d.get("lsdR"), 2, 2), "u": u, "Fmax": arr(d.get("Fmax"), len(u), len(u)), "tF": nums(d.get("tF"), TYRE), "tR": nums(d.get("tR"), TYRE)}
+
+
 def check(job) -> dict:
     """受け取った仕事から、決まった項目だけを取り出す（数でないもの、大きすぎるものは断る）。"""
     if not isinstance(job, dict) or job.get("format") != "evsim-pc-job/1":
@@ -103,6 +115,13 @@ def check(job) -> dict:
                 raise ValueError("データの数が合いません")
         return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
                 "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
+    if kind in ("envelope", "abs", "mpc"):
+        out["ch"] = chassis(job.get("ch"))
+        if kind == "abs":
+            return out
+        if kind == "envelope":
+            u, f = arr(job.get("us"), 1, 6), arr(job.get("fs"), 5, 30)
+            return {**out, "us": u, "fs": f, "ay": arr(job.get("ay"), len(u), len(u)), **{k: arr(job.get(k), len(u) * len(f), len(u) * len(f)) for k in ("ax", "bx")}}
     if kind == "clutch":
         return {**out, "ice": engine(job.get("ice")), "body": nums(job.get("body"), ("m", "R", "CdA", "crr", "It"))}
     if kind == "warm":
@@ -148,7 +167,7 @@ def check(job) -> dict:
         out.update(reps=int(num(job.get("reps"))), heat=check({**(job.get("heat") or {}), "kind": "heat"}), ev=check({**job["ev"], "kind": "battery"}) if job.get("ev") else None, **nums(job, ("lap0", "mass", "fuel")))
         if out["reps"] != out["heat"]["reps"]:
             raise ValueError("回数が合いません")
-    if kind in ("minlap", "lapspread", "stint", "intake"):
+    if kind in ("minlap", "lapspread", "stint", "intake", "mpc"):
         g = job.get("ggv") or {}
         u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
         out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))

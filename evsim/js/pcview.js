@@ -10,6 +10,10 @@ import { BRK, FUEL, iceDisp } from './ext.js';
 import { inverterEval } from './inverter.js';
 import { buildEmap } from './emap.js';
 import { driveAxles } from './spec.js';
+import { mfForWheel, mfCoef } from './tire_mf.js';
+import { driveForceMax } from './physics.js';
+import { axleTqMax } from './motorfit.js';
+import { buildGGV } from './ggv.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r5 = A => Array.from(A, x => +x.toFixed(5));
@@ -71,6 +75,16 @@ const iceOf = S => { const i = S.ice; if (S.veh.pt !== 'ice' || !i) throw new Er
 /** 吸気の温度と気圧（intake.py）、変速中の動き（clutch.py） */
 export const intakeJob = (S, spec, name) => ({ ...minlapJob(S, spec, name), kind: 'intake', S: null, ice: iceOf(S) });
 export const clutchJob = (S, name) => { const d = massProps(S), v = S.veh, t = v.trans || 'mt'; if (t !== 'mt' && t !== 'seq') throw new Error('MT かシーケンシャルの車だけです'); return { format: 'evsim-pc-job/1', kind: 'clutch', name: name.split('：')[0] + '：変速', cls: S.cls, spec: {}, S: null, ice: iceOf(S), body: { m: d.m, R: (v.tr || 320) / 1000, CdA: v.CdA, crr: v.crr ?? .01, It: v.It ?? 1.1 } }; };
+/** 車とタイヤの寸法（chassis.py の計算：限界線図 envelope、ABS abs、予測制御 mpc） */
+function chassisOf(S) {
+  const v = S.veh, d = massProps(S), L = v.L / 1000, ax = driveAxles(S), R = v.tr / 1000, K = ['PCX1', 'PDX1', 'PDX2', 'PEX1', 'PKX1', 'PKX3', 'RBX1', 'RBX2', 'PCY1', 'PDY1', 'PDY2', 'PEY1', 'PEY2', 'PKY1', 'PKY2', 'RBY1', 'RBY2', 'Fz0'], ty = (C, f) => { const k = v.tir ? mfCoef(v.tir) : mfForWheel(v.fr, C, f, undefined, v.lsens); return Object.fromEntries(K.map(q => [q, k[q]])); };
+  const f = (d.cor.FL + d.cor.FR) / 2, r = (d.cor.RL + d.cor.RR) / 2, u = Array.from({ length: 28 }, (_, i) => 3 + (v.vmax / 3.6 - 3) * i / 27), share = ax[0] && ax[1] ? (v.pt === 'ice' ? .5 : axleTqMax(v, 0, ax, 20 / R, R) / (axleTqMax(v, 0, ax, 20 / R, R) + axleTqMax(v, 1, ax, 20 / R, R))) : ax[0] ? 1 : 0, lsd = { torsen: [0, 2], clutch: [150, 2.5], elsd: [50, 3] };
+  return { m: d.m, L, a: d.xcg / 1000, h: d.zcg / 1000, T: v.T / 1000, R, Iz: d.Iz, It: v.It ?? 1.1, CdA: v.CdA, ClA: v.ClA || 0, clF: v.clF ?? .45, crr: v.crr ?? .01, bF: v.bF ?? .65, steer: v.steer * Math.PI / 180, ms: d.ms, arm: d.hs - ((v.rchF ?? v.rch) * (L - d.xcg / 1000) + (v.rchR ?? v.rch) * d.xcg / 1000) / 1000 / L, rsF: d.rsF, rcF: (v.rchF ?? v.rch) / 1000, rcR: (v.rchR ?? v.rch) / 1000, FzF: f, FzR: r, sig: v.sig ?? .45, share,
+    lsdF: lsd[v.lsdF] || [0, 1], lsdR: lsd[v.lsdR] || [0, 1], u: r5(u), Fmax: u.map(x => +driveForceMax(S, x).toFixed(1)), tF: ty(v.Cf, f), tR: ty(v.Cr, r) };
+}
+export const envJob = (S, name) => { const d = massProps(S), g = buildGGV(S, d, 1), u = [60, 120, 180].map(k => k / 3.6).filter(x => x < S.veh.vmax / 3.6 * .9), f = Array.from({ length: 11 }, (_, i) => i / 10); return { format: 'evsim-pc-job/1', kind: 'envelope', name: name.split('：')[0] + '：限界', cls: S.cls, spec: {}, S: null, ch: chassisOf(S), us: r5(u), fs: f, ay: r5(u.map(x => g.ayMax(x))), ax: r5(u.flatMap(x => f.map(q => g.axMax(x, g.ayMax(x) * q)))), bx: r5(u.flatMap(x => f.map(q => g.bxMax(x, g.ayMax(x) * q)))) }; };
+export const absJob = (S, name) => ({ format: 'evsim-pc-job/1', kind: 'abs', name: name.split('：')[0] + '：ABS', cls: S.cls, spec: {}, S: null, ch: chassisOf(S) });
+export const mpcJob = (S, spec, name) => ({ ...minlapJob(S, spec, name), kind: 'mpc', ch: chassisOf(S) });
 /** エンジンの暖まり方（warm.py）。R：最後まで走った記録（台上の WLTC など） */
 export function warmJob(R, name) {
   if (!R || R.pc || !R.finished || R.failed || !R.P.ice) throw new Error('先に、エンジン車でコースか台上（WLTC など）を最後まで走らせてください');
@@ -160,7 +174,7 @@ const readFile = async f => {
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', envelope: '4輪の限界とブレーキ配分', abs: 'ABS の設計と曲がり方の応答', mpc: '予測制御で走らせる', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -181,6 +195,7 @@ export async function initPc(api) {
 ${!info ? '' : `
    <div class="pcJ"><div class="pcR"><b>インバーターの寿命</b>${go('life', '計算する')}</div><small>直前に最後まで走らせた EV の素子の温度から、何 km もつかを規格の数え方（ASTM E1049）で出す。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。2〜10分</small></div>
+   <div class="pcJ"><div class="pcR"><b>限界と制御</b>${go('envelope', '限界と配分')}${go('abs', 'ABS')}${go('mpc', '予測制御で走る')}</div><small>限界と配分：4輪の荷重・舵・滑り・デフを同時に解いた限界と、一番よく止まるブレーキ配分。ABS：効かせ方の設計と止まる距離、ハンドルへの応答。予測制御：先を読みながらタイヤの限界の中で計画どおりに走らせる（再生できる、周回コース）。数秒〜3分</small></div>
    <div class="pcJ"><div class="pcR"><b>エンジン車</b>${go('intake', '気温と気圧')}${go('clutch', '変速中')}${go('warm', '暖まり方')}</div><small>気温と気圧：暑さや標高で出力とラップがどう変わるか（周回コース）。変速中：クラッチの滑りから、変速の時間・ショック・熱。暖まり方：直前の走行を冷えた状態から始めたときの水温・油温と燃料。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>実際の日の天気</b><input class="inp" id="pcDay" type="date" style="width:150px">${go('weather', '計算する')}</div><small>その日の観測値（気温・気圧・雨）で、1時間ごとのタイムを出す。路面の濡れと乾きも入れる。PC がネットから観測値を取る（送るのはコースの位置と日付だけ）。岡山・暗峠・鈴鹿。1〜3分</small></div>`}
    ${info ? phone() : ''}<p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
@@ -217,6 +232,9 @@ ${!info ? '' : `
     if (api.kind() !== 'course') throw new Error('コースの走りを選んでください'); if (k === 'lap14' && api.S().cls !== 'gr86') throw new Error('GR86 を選んでください');
     const a = [JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name()];
     if (k === 'tune') return tuneJob(...a, k);
+    if (k === 'envelope') return envJob(a[0], a[2]);
+    if (k === 'abs') return absJob(a[0], a[2]);
+    if (k === 'mpc') return mpcJob(...a);
     if (k === 'intake') return intakeJob(...a);
     if (k === 'weather') return weatherJob(...a, $('#pcDay').value);
     return k === 'lap14' ? makeJob(...a) : { ...minlapJob(...a), kind: k };

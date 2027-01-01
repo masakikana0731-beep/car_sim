@@ -145,7 +145,10 @@ def rows_of(r, car, back=300.0):
     at = lambda a: np.interp(tt, t, a)
     u, K, A, f = at(r["V"][idx]), at(r["K"][idx]), at(r["A"][idx]), at(r["f"][idx])
     x, y = at(r["x"][idx]), at(r["y"][idx])
-    ay = u * u * K
+    return rows_from(tt, x, y, at(psi), u, np.zeros_like(tt), u * K, A, u * u * K, f, np.arctan(car["L"] * K), car)
+
+
+def rows_from(tt, x, y, psi, u, vv, r, A, ay, f, d, car):
     m, L, h, T, R = car["m"], car["L"], car["h"], car["T"], car["R"]
     lat, lon = m * ay * h / T, m * A * h / L
     st = [m * G * car["front"] / 2, m * G * (1 - car["front"]) / 2]
@@ -154,8 +157,7 @@ def rows_of(r, car, back=300.0):
     amax = np.maximum(np.abs(A).max(), 1)
     use = np.clip(np.hypot(f, A / amax * np.sqrt(np.maximum(0, 1 - f ** 2))), 0, 1)
     z = np.zeros_like(tt)
-    d = np.arctan(L * K)
-    cols = [tt, x, y, at(psi), u, z, u * K, A, ay, ay / G * car["rollGrad"], -A / G * car["pitchGrad"], z, d, np.clip(A / amax, 0, 1), np.clip(-A / amax, 0, 1), z + 1, z, z]
+    cols = [tt, x, y, psi, u, vv, r, A, ay, ay / G * car["rollGrad"], -A / G * car["pitchGrad"], z, d, np.clip(A / amax, 0, 1), np.clip(-A / amax, 0, 1), z + 1, z, z]
     for a in (Fz, [z] * 4, [use] * 4, [z] * 4, [z] * 4, [u / R] * 4, [z] * 4, [z] * 4, [z] * 4, [d, d, z, z], [z] * 4):
         cols += list(a)
     return [[float(f"{v:.6g}") for v in q] for q in np.stack(cols, 1)]
