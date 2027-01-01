@@ -360,6 +360,10 @@ class Queue:
             p.kill()
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 256         # https の画面は、60個ほどのファイルを一斉に取りに来る。既定の5では、あふれた分が中継で 502 になる
+
+
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json"}
     q: Queue
@@ -542,7 +546,7 @@ def main():
         if not kf.exists():
             kf.write_text(secrets.token_urlsafe(9), encoding="utf-8")
         Handler.key = kf.read_text(encoding="utf-8").strip()
-    srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
+    srv = Server(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
     print(f"この PC で開く    http://localhost:{a.port}/")
     if a.lan:
         via, safe, Handler.owner = relay(a.port)
