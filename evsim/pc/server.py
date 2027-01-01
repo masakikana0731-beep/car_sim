@@ -36,6 +36,9 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "minlap": ("minlap.py", ("numpy", "scipy", "casadi"), "最短ラップの最適化"),
     "battery": ("battery.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度（連続走行）"),
     "heat": ("heat.py", ("numpy",), "タイヤとブレーキの温度"),
+    "life": ("life.py", ("numpy", "rainflow", "fatpack"), "インバーターの寿命"),
+    "tune": ("tune.py", ("optuna", "node"), "セッティングの自動探索"),
+    "shift": ("tune.py", ("optuna", "node"), "変速の自動探索"),
     "lapspread": ("spread.py", ("numpy", "scipy", "casadi"), "ラップのぶれ幅"),
     "batspread": ("spread.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度のぶれ幅"),
 }
@@ -77,6 +80,21 @@ def check(job) -> dict:
             raise ValueError("くり返しの回数か時間が範囲の外です")
         return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
                 "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
+    if kind in ("tune", "shift"):
+        if not isinstance(out["S"], dict) or not isinstance(out["S"].get("veh"), dict):
+            raise ValueError("車のデータがありません")
+        if kind == "tune" and not isinstance(spec.get("course"), str):
+            raise ValueError("コースの走りを選んでください")
+        return out
+    if kind == "life":
+        D = []
+        for d in (job.get("dev") or [])[:2]:
+            t = arr(d.get("t"), 50, 200000)
+            D.append({"n": str(d.get("n"))[:10], "axle": str(d.get("axle"))[:4], "epe20": d.get("epe20") is True, "D": num(d.get("D")), "t": t, "Tj": arr(d.get("Tj"), len(t), len(t)),
+                      "q": nums(d.get("q"), ("ibond", "vclass", "dbond", "tonmax", "la", "minrange", "b1", "b2", "b3", "b4", "b5", "b6"))})
+        if not D:
+            raise ValueError("素子の温度がありません")
+        return {**out, "dist": num(job.get("dist")), "dev": D}
     if kind == "heat":
         t, reps = arr(job.get("t"), 20, 60000), int(num(job.get("reps")))
         if not 1 <= reps <= 50 or t[-1] * reps > 40000:
@@ -102,7 +120,7 @@ def check(job) -> dict:
 
 
 def missing(kind) -> list[str]:
-    return [m for m in KINDS[kind][1] if importlib.util.find_spec(m) is None]
+    return [m for m in KINDS[kind][1] if (shutil.which("node") is None if m == "node" else importlib.util.find_spec(m) is None)]
 
 
 class Queue:
@@ -145,7 +163,7 @@ class Queue:
     def work(self, quick: bool):
         while True:
             with self.lock:
-                mine = lambda: next((i for i, (j, _) in enumerate(self.todo) if (self.jobs.get(j, {}).get("kind") != "lap14") == quick), None)
+                mine = lambda: next((i for i, (j, _) in enumerate(self.todo) if (self.jobs.get(j, {}).get("kind") not in ("lap14", "tune", "shift")) == quick), None)
                 while mine() is None:
                     self.wake.wait()
                 jid, k = self.todo.pop(mine())
@@ -258,12 +276,19 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def local(self) -> bool:
+        """この PC のブラウザか。Tailscale の中継（tailscale serve）を通ったものは 127.0.0.1 から来るが、スマホとして扱う。"""
+        return self.client_address[0] in ("127.0.0.1", "::1") and not any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "Tailscale-User-Login"))
+
     def gate(self) -> bool:
         """よそのページからの操作と、合言葉のない端末を断る。"""
         if (self.headers.get("Host") or "").lower() not in self.hosts:
             self.reply(403, {"err": "このアドレスでは開けません"})
             return False
-        if self.key and self.client_address[0] not in ("127.0.0.1", "::1"):
+        if not self.local():
+            if not self.key:
+                self.reply(403, {"err": "start_phone.bat で起動してください"})
+                return False
             u = urlsplit(self.path)
             if secrets.compare_digest((parse_qs(u.query).get("key") or [""])[0].encode(), self.key.encode()):
                 self.send_response(302)
@@ -283,7 +308,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         p = urlsplit(self.path).path
         if p == "/api/info":
-            own = self.client_address[0] in ("127.0.0.1", "::1")
+            own = self.local()
             return self.reply(200, {"app": "evsim-pc/1", "own": own, "phone": self.phone if own else [], "kinds": {k: {"name": v[2], "missing": missing(k)} for k, v in KINDS.items()}})
         if p == "/api/jobs":
             with self.q.lock:
@@ -340,6 +365,26 @@ def far_ip() -> str | None:
     return next((i for i in sorted(ips) if i.startswith("100.") and 64 <= int(i.split(".")[1]) < 128), None)
 
 
+TS_PORT = 8771
+
+
+def relay(port) -> str | None:
+    """Tailscale の中継（tailscale serve）。設定してあれば、自分の端末だけが通れるアドレスを返す。受信の許可（ファイアウォール）が要らない。
+    設定は本人が1回だけ行う：tailscale serve --bg --http=8771 http://127.0.0.1:8770"""
+    exe = shutil.which("tailscale") or next((p for p in (r"C:\Program Files\Tailscale\tailscale.exe",) if os.path.exists(p)), None)
+    if not exe:
+        return None
+    try:
+        get = lambda *a: json.loads(subprocess.run([exe, *a, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=8).stdout or "{}")
+        web = get("serve", "status").get("Web") or {}
+        for host, w in web.items():
+            if host.endswith(f":{TS_PORT}") and any(str(h.get("Proxy", "")).endswith(f":{port}") for h in (w.get("Handlers") or {}).values()):
+                return host.lower()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def qr(url) -> str:
     try:
         import io
@@ -369,9 +414,12 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
     print(f"この PC で開く    http://localhost:{a.port}/")
     if a.lan:
-        for name, i in (("同じ Wi-Fi のスマホ", ip), ("外出先のスマホ（Tailscale）", far)):
+        via = relay(a.port)
+        if via:
+            Handler.hosts.add(via)
+        for name, i in (("スマホ（家でも外でも、Tailscale）", via), ("同じ Wi-Fi のスマホ", ip and f"{ip}:{a.port}"), ("外出先のスマホ（Tailscale、受信の許可が要る）", far and not via and f"{far}:{a.port}")):
             if i:
-                url = f"http://{i}:{a.port}/?key={Handler.key}"
+                url = f"http://{i}/?key={Handler.key}"
                 Handler.phone.append({"name": name, "url": url, "qr": qr(url)})
                 print(f"{name}で開く  {url}")
         if not ip:

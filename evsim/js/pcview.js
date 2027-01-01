@@ -7,6 +7,7 @@ import { massProps } from './mass.js';
 import { nearest } from './track.js';
 import { TH } from './thermal.js';
 import { BRK } from './ext.js';
+import { inverterEval } from './inverter.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r5 = A => Array.from(A, x => +x.toFixed(5));
@@ -48,6 +49,17 @@ export function heatJob(R, reps, name) {
     Es: [0, 1, 2, 3].map(i => L.map(r => n(r.Es[i]))), Eb: [0, 1].map(j => L.map(r => n(r.Eb[j]))), Fz: [0, 1, 2, 3].map(i => L.map(r => n(r.Fz[i] * 9.81))),
     tyre: { lo: K.win[0], hi: K.win[1], cold: K.cold, hot: K.hot, C: K.C, a: K.a, b: K.b, hr: K.hr, kw: K.kw, wl: K.wl, T0: K.win[0] + 15, kPa: R.S.veh.pTire ?? 230 }, brake: { on: B.on, full: B.full, duct: B.duct, mF: X.br.md[0], mR: X.br.md[1], c: BRK.c, eps: BRK.eps, A: BRK.A, floor: BRK.floor, T0: 80 }, air: { Ta: X.wx.airT, Tr: X.wx.trackT } };
 }
+
+/** インバーターの寿命（life.py）に渡す仕事。素子の温度の時系列は、ブラウザ版の評価（inverter.js）の値 */
+export async function lifeJob(R, name) {
+  if (!R || R.pc || !R.finished || R.failed || R.P.ice) throw new Error('先に、EV でコースか台上を最後まで走らせてください');
+  const o = await inverterEval(R.log, R.S, () => new Promise(r => setTimeout(r)), undefined, { full: true }); if (!o) throw new Error('この走りでは、インバーターの温度を計算できません');
+  const LQ = ['ibond', 'vclass', 'dbond', 'tonmax', 'la', 'minrange', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6'];
+  return { format: 'evsim-pc-job/1', kind: 'life', name, cls: R.S.cls, spec: R.spec, S: null, dist: o.dist,
+    dev: Object.entries(o.dev).map(([n, d]) => { const a = d.per.reduce((x, y) => y.D > x.D ? y : x); return { n, axle: a.n, epe20: d.lifeQ.life === 'epe20', D: a.D, q: Object.fromEntries(LQ.map(k => [k, d.lifeQ[k]])), t: Array.from(a.t, x => +x.toFixed(2)), Tj: Array.from(a.full.Tj, x => +x.toFixed(3)) }; }) };
+}
+/** 設定の自動探索（tune.py）に渡す仕事。計算は PC の Node.js が、ブラウザ版と同じ式で行う */
+export const tuneJob = (S, spec, name, kind) => { if (kind === 'shift' && S.veh.pt !== 'ice') throw new Error('エンジン車を選んでください'); return { format: 'evsim-pc-job/1', kind, name: kind === 'shift' ? name.split('：')[0] + '：WLTC の変速' : name, cls: S.cls, spec, S }; };
 
 /** 走行オブジェクト R を、PC の記録の再生に替える */
 export function attach(R, result) {
@@ -115,7 +127,7 @@ const readFile = async f => {
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', life: 'インバーターの寿命', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -133,6 +145,9 @@ export async function initPc(api) {
    <div class="pcJ"><div class="pcR"><b>タイヤとブレーキの温度</b><label>くり返し <input class="inp" id="pcRepsH" type="number" min="1" max="50" value="10"> 回</label>${go('heat', '計算する')}</div><small>直前に最後まで走らせた走りを続けて流す。全車種。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>ラップのぶれ幅</b>${go('lapspread', '計算する')}</div><small>グリップや車重などの推定値を同時に振り、どれが一番効くかを見る。全車種、周回コース。数十秒</small></div>
    <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。数秒〜1分</small></div>`}
+${!info ? '' : `
+   <div class="pcJ"><div class="pcR"><b>インバーターの寿命</b>${go('life', '計算する')}</div><small>直前に最後まで走らせた EV の素子の温度から、何 km もつかを規格の数え方（ASTM E1049）で出す。数秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。Node.js が要る。2〜10分</small></div>`}
    ${info ? phone() : ''}<p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
   document.body.append(D);
   const pf = D.querySelector('#pcFile'); if (pf) pf.onchange = async () => { const f = pf.files[0]; pf.value = ''; if (f) try { const r = await readFile(f); await store.put(r); msg(`「${r.meta.name}」を開きました`); list(); } catch (e) { msg(e.message); } };
@@ -156,10 +171,13 @@ export async function initPc(api) {
   }
   btn.onclick = () => { view(false); D.showModal(); msg(''); list(); };
   const make = k => {
+    if (k === 'life') return lifeJob(api.run(), api.ranName());
+    if (k === 'shift') return tuneJob(JSON.parse(JSON.stringify(api.S())), {}, api.name(), k);
     if (k === 'heat') return heatJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
     if (k === 'battery' || k === 'batspread') return { ...batteryJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName()), kind: k };
     if (api.kind() !== 'course') throw new Error('コースの走りを選んでください'); if (k === 'lap14' && api.S().cls !== 'gr86') throw new Error('GR86 を選んでください');
     const a = [JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name()];
+    if (k === 'tune') return tuneJob(...a, k);
     return k === 'lap14' ? makeJob(...a) : { ...minlapJob(...a), kind: k };
   };
   D.onclick = async e => {
@@ -170,7 +188,7 @@ export async function initPc(api) {
     try {
       if (a === 'go') {
         const miss = info.kinds[b.dataset.k].missing; if (miss.length) throw new Error(`PC に ${miss.join('、')} がありません。pip install -r pc/requirements.txt を実行してください`);
-        msg('データを渡しています…'); await new Promise(r => setTimeout(r, 30)); await call('', JSON.stringify(make(b.dataset.k))); msg('');
+        msg('データを渡しています…'); await new Promise(r => setTimeout(r, 30)); await call('', JSON.stringify(await make(b.dataset.k))); msg('');
       } else if (a === 'forget') await store.del(id);
       else if (a === 'save') {
         const r = await call('/' + id), u = URL.createObjectURL(new Blob([JSON.stringify(r)], { type: 'application/json' })), l = document.createElement('a'); l.href = u; l.download = `evsim_${r.job.cls}_${r.meta.kind || 'lap14'}_${id}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); msg('ファイルに保存しました');

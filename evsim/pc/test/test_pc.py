@@ -103,3 +103,23 @@ def test_battery_heat_balance():
     c = {"UAb": 0.0, "uaK": 1, "UAch": 0, "Tch": 20, "Tbt": 25, "Qb": 80, "lpm": 20, "vol": 8}
     o = battery.loop({"bat": b, "cool": c}, t, lambda i, T: 5000.0)
     assert o[-1, 0] - 25 == pytest.approx(5000 * t[-1] / (1000 * 6.5 * 60), rel=1e-6)                 # 冷却なし：発熱÷熱容量
+
+
+def test_rainflow_counts_match_astm_example():
+    pytest.importorskip("rainflow")
+    import life
+    # ASTM E1049-85 図6 の例：幅 3・4・6・8・9 が 0.5・1.5・0.5・1.0・0.5 回
+    x = [-2, 1, -3, 5, -1, 3, -4, 4, -2]
+    C = life.cycles(np.arange(len(x), dtype=float), np.array(x, float))
+    got = {}
+    for r, c, *_ in C:
+        got[r] = got.get(r, 0) + c
+    assert got == {3: 0.5, 4: 1.5, 6: 0.5, 8: 1.0, 9: 0.5}
+
+
+def test_search_finds_the_minimum():
+    pytest.importorskip("optuna")
+    import tune
+    log, _ = tune.search({"a": (0, 10, 8), "b": (-5, 5, 4)}, lambda r, base: r, lambda X: [(x["a"] - 3) ** 2 + x["b"] ** 2 for x in X], 80, 8)
+    assert log[0][0] == {"a": 8, "b": 4}                 # 1回目は今の値
+    assert min(q[1] for q in log) < 1.0
