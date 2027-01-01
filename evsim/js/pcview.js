@@ -6,6 +6,7 @@ import { createRun } from './run.js';
 import { massProps } from './mass.js';
 import { nearest } from './track.js';
 import { TH } from './thermal.js';
+import { BRK } from './ext.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r5 = A => Array.from(A, x => +x.toFixed(5));
@@ -37,6 +38,15 @@ export function batteryJob(R, reps, name) {
   return { format: 'evsim-pc-job/1', kind: 'battery', name: `${name} ×${reps}`, cls: R.S.cls, spec: R.spec, S: null, reps, t: L.map(r => +r.t.toFixed(3)), P: L.map(r => +r.Pel.toFixed(3)),
     bat: { kwh: k, V: b.V, R: b.R0 ?? b.R, soc0: v.soc0 ?? .9, T0: v.Tb0 ?? 30, cb: TH.cb, kgPerKwh: TH.kgPerKwh },
     cool: { UAb: TH.UAb, uaK: 2, UAch: 2 * TH.UAb, Tch: TH.Tbt - 5, Tbt: TH.Tbt, Qb: TH.Qb, lpm: 20, vol: 8 } };   // uaK・UAch・流量・水の量は推定
+}
+
+/** タイヤとブレーキの温度（heat.py）に渡す仕事。R：最後まで走った記録。Es・Eb はタイヤの滑りとブレーキの仕事の積算 [J] */
+export function heatJob(R, reps, name) {
+  const P = R?.P, X = P?.ext; if (!X?.ty || !X.br || R.pc || !R.finished || R.failed) throw new Error('先に、コースか台上を最後まで走らせてください');
+  const L = R.log.filter(r => r.meas && r.Es), K = X.ty.K, B = X.br.B, n = x => +x.toFixed(2);
+  return { format: 'evsim-pc-job/1', kind: 'heat', name: `${name} ×${reps}`, cls: R.S.cls, spec: R.spec, S: null, reps, t: L.map(r => +r.t.toFixed(3)), u: L.map(r => +(r.v / 3.6).toFixed(3)),
+    Es: [0, 1, 2, 3].map(i => L.map(r => n(r.Es[i]))), Eb: [0, 1].map(j => L.map(r => n(r.Eb[j]))), Fz: [0, 1, 2, 3].map(i => L.map(r => n(r.Fz[i] * 9.81))),
+    tyre: { lo: K.win[0], hi: K.win[1], cold: K.cold, hot: K.hot, C: K.C, a: K.a, b: K.b, hr: K.hr, kw: K.kw, wl: K.wl, T0: K.win[0] + 15, kPa: R.S.veh.pTire ?? 230 }, brake: { on: B.on, full: B.full, duct: B.duct, mF: X.br.md[0], mR: X.br.md[1], c: BRK.c, eps: BRK.eps, A: BRK.A, floor: BRK.floor, T0: 80 }, air: { Ta: X.wx.airT, Tr: X.wx.trackT } };
 }
 
 /** 走行オブジェクト R を、PC の記録の再生に替える */
@@ -84,7 +94,7 @@ const report = r => `<div class="pcK">${r.kpis.map(k => `<span>${esc(k[0])}</spa
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -99,6 +109,7 @@ export async function initPc(api) {
    <div id="pcMain">${!info ? '<p class="msg">PC の Python で計算し、載せると決めた結果です。</p>' : `<p class="msg">いま選んでいる車とコースを PC で計算します。計算中もブラウザ版は使えます。</p>
    <div class="pcJ"><div class="pcR"><b>14自由度で走らせる</b>${go('lap14', '計算する')}</div><small>GR86 と周回コース。3〜6分</small></div>
    <div class="pcJ"><div class="pcR"><b>最短ラップの最適化</b>${go('minlap', '計算する')}</div><small>ラインと速さを同時に決める。全車種、周回コース。数秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>タイヤとブレーキの温度</b><label>くり返し <input class="inp" id="pcRepsH" type="number" min="1" max="50" value="10"> 回</label>${go('heat', '計算する')}</div><small>直前に最後まで走らせた走りを続けて流す。全車種。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>ラップのぶれ幅</b>${go('lapspread', '計算する')}</div><small>グリップや車重などの推定値を同時に振り、どれが一番効くかを見る。全車種、周回コース。数十秒</small></div>
    <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。数秒〜1分</small></div>`}
    <p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
@@ -119,6 +130,7 @@ export async function initPc(api) {
   }
   btn.onclick = () => { view(false); D.showModal(); msg(''); list(); };
   const make = k => {
+    if (k === 'heat') return heatJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
     if (k === 'battery' || k === 'batspread') return { ...batteryJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName()), kind: k };
     if (api.kind() !== 'course') throw new Error('コースの走りを選んでください'); if (k === 'lap14' && api.S().cls !== 'gr86') throw new Error('GR86 を選んでください');
     const a = [JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name()];

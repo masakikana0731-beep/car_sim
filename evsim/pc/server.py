@@ -35,6 +35,7 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "lap14": ("course14.py", ("numpy",), "14自由度で走らせる"),
     "minlap": ("minlap.py", ("numpy", "scipy", "casadi"), "最短ラップの最適化"),
     "battery": ("battery.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度（連続走行）"),
+    "heat": ("heat.py", ("numpy",), "タイヤとブレーキの温度"),
     "lapspread": ("spread.py", ("numpy", "scipy", "casadi"), "ラップのぶれ幅"),
     "batspread": ("spread.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度のぶれ幅"),
 }
@@ -76,6 +77,16 @@ def check(job) -> dict:
             raise ValueError("くり返しの回数か時間が範囲の外です")
         return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
                 "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
+    if kind == "heat":
+        t, reps = arr(job.get("t"), 20, 60000), int(num(job.get("reps")))
+        if not 1 <= reps <= 50 or t[-1] * reps > 40000:
+            raise ValueError("くり返しは1〜50回、合計11時間までです")
+        many = lambda k, n: [arr(a, len(t), len(t)) for a in (job.get(k) or [])[:n]]
+        o = {**out, "reps": reps, "t": t, "u": arr(job.get("u"), len(t), len(t)), "Es": many("Es", 4), "Eb": many("Eb", 2), "Fz": many("Fz", 4),
+             "tyre": nums(job.get("tyre"), ("lo", "hi", "cold", "hot", "C", "a", "b", "hr", "kw", "wl", "T0", "kPa")), "brake": nums(job.get("brake"), ("on", "full", "duct", "mF", "mR", "c", "eps", "A", "floor", "T0")), "air": nums(job.get("air"), ("Ta", "Tr"))}
+        if [len(o[k]) for k in ("Es", "Eb", "Fz")] != [4, 2, 4]:
+            raise ValueError("データの数が合いません")
+        return o
     if kind == "lap14" and out["cls"] != "gr86":
         raise ValueError("14自由度の車両モデルがあるのは、今は GR86 だけです")
     line = job.get("line") or {}
