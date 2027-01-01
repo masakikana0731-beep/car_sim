@@ -4,7 +4,8 @@
 //  ラップ・区間タイム・ロガー・集計は、ブラウザ版と同じコードがその P を見て計算する。
 import { createRun } from './run.js';
 import { massProps } from './mass.js';
-import { nearest } from './track.js';
+import { nearest, extGeo } from './track.js';
+import { GEO } from './phonelog.js';
 import { TH } from './thermal.js';
 import { BRK, FUEL, iceDisp } from './ext.js';
 import { inverterEval } from './inverter.js';
@@ -12,7 +13,8 @@ import { buildEmap } from './emap.js';
 import { driveAxles } from './spec.js';
 import { mfForWheel, mfCoef } from './tire_mf.js';
 import { driveForceMax } from './physics.js';
-import { axleTqMax } from './motorfit.js';
+import { axleTqMax, axleMc, mcV } from './motorfit.js';
+import { LT } from './lt_engine.js';
 import { buildGGV } from './ggv.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -84,6 +86,29 @@ function chassisOf(S) {
 }
 export const envJob = (S, name) => { const d = massProps(S), g = buildGGV(S, d, 1), u = [60, 120, 180].map(k => k / 3.6).filter(x => x < S.veh.vmax / 3.6 * .9), f = Array.from({ length: 11 }, (_, i) => i / 10); return { format: 'evsim-pc-job/1', kind: 'envelope', name: name.split('：')[0] + '：限界', cls: S.cls, spec: {}, S: null, ch: chassisOf(S), us: r5(u), fs: f, ay: r5(u.map(x => g.ayMax(x))), ax: r5(u.flatMap(x => f.map(q => g.axMax(x, g.ayMax(x) * q)))), bx: r5(u.flatMap(x => f.map(q => g.bxMax(x, g.ayMax(x) * q)))) }; };
 export const absJob = (S, name) => ({ format: 'evsim-pc-job/1', kind: 'abs', name: name.split('：')[0] + '：ABS', cls: S.cls, spec: {}, S: null, ch: chassisOf(S) });
+/** サスの形の種類［一般に知られている分類］。beam＝左右がつながった形 */
+const SUS = { gr86: ['strut', 'dw'], m3: ['dw', 'dw'], atto3: ['strut', 'dw'], i5n: ['strut', 'dw'], gt3: ['dw', 'dw'], fe3: ['dw', 'dw'], f2004: ['dw', 'dw'] };
+export function kcJob(S, name) {
+  const v = S.veh, d = massProps(S), L = v.L / 1000, [f, r] = SUS[S.cls] || ['strut', 'beam'], g = (kind, front) => ({ kind, front: +front, R: v.tr / 1000, T: v.T / 1000, trail: front ? v.mt / 1000 : 0, scrub: front ? v.ko / 1000 : .02, rc: (front ? v.rchF ?? v.rch : v.rchR ?? v.rch) / 1000, cam: front ? v.cgF : v.cgR, toe: front ? v.bsF : v.bsR, lon: front ? v.adF * d.hs / (L * v.bF) : -v.adR * d.hs / (L * (1 - v.bF)), Fz: (front ? d.cor.FL + d.cor.FR : d.cor.RL + d.cor.RR) / 2 });
+  return { format: 'evsim-pc-job/1', kind: 'kc', name: name.split('：')[0] + '：サス', cls: S.cls, spec: {}, S: null, F: g(f, true), R: g(r, false) };
+}
+/** コースの標高・左右の傾き・形（course.py） */
+export function courseJob(S, spec, name) {
+  const R = createRun(S, spec), T = R.T, id = String(T.id), geo = GEO[id] || extGeo(id); if (!geo) throw new Error('この場所の位置が登録されていません（岡山・暗峠・鈴鹿だけ）');
+  const b = T.open ? { format: 'evsim-pc-job/1', line: { X: r5(R.path.X), Y: r5(R.path.Y), sinG: Array(T.N).fill(0), mu: Array(T.N).fill(1), cx: r5(T.X), cy: r5(T.Y), nx: r5(T.NX), ny: r5(T.NY), hw: r5(T.HWa) }, K: r5(R.prof.K) } : minlapJob(S, spec, name);
+  return { ...b, kind: 'course', name: name.split('：').slice(1).join('：') || name, cls: S.cls, spec, S: null, closed: T.open ? 0 : 1, Z: r5(T.Z), geo: { lat0: geo.lat0, lon0: geo.lon0, ax: geo.ax, bx: geo.bx, ay: geo.ay, by: geo.by } };
+}
+/** 車のデータの検査（carcheck.py） */
+export function carJob(S, name) {
+  const v = S.veh, d = massProps(S), ice = v.pt === 'ice';
+  return { format: 'evsim-pc-job/1', kind: 'carcheck', name: name.split('：')[0] + '：データの検査', cls: S.cls, spec: {}, S: null, ice: ice ? iceOf(S) : null, car: { L: v.L, T: v.T, tr: v.tr, CdA: v.CdA, crr: v.crr ?? .01, h: d.zcg, fr: v.fr, Cf: v.Cf, Cr: v.Cr, bF: v.bF, kf: v.kf, kr: v.kr, zeta: v.zeta, vmax: v.vmax, etaM: v.etaM ?? .9, m: d.m, Iz: d.Iz, a: d.xcg, mu: v.mu, P: (v.pF || 0) + (v.pR || 0), pF: v.pF || 0, pR: v.pR || 0, tqF: v.tqF || 0, tqR: v.tqR || 0 } };
+}
+/** モーターの電流制御（motor.py）。前後にモーターがある車は、出力の大きいほう */
+export function motorJob(S, name) {
+  const v = S.veh, ax = driveAxles(S), i = ax[1] && (v.pR || 0) >= (ax[0] ? v.pF || 0 : 0) ? 1 : 0; if (v.pt === 'ice') throw new Error('EV を選んでください');
+  const mc = axleMc(v, i, ax), q = LT.defaults(), P = (i ? v.pR : v.pF) || 0, rpm = v.vmax / 3.6 * 1.03 / q.rw * q.gear * 30 / Math.PI, T = axleTqMax(v, i, ax, 5, v.tr / 1000) / (q.gear * q.geff);
+  return { format: 'evsim-pc-job/1', kind: 'motor', name: name.split('：')[0] + (i ? '：後モーター' : '：前モーター'), cls: S.cls, spec: {}, S: null, mc: { pp: mc.pp, psi: mc.psi, ld: mc.ld, lq: mc.lq, rs: mc.rs, imax: mc.imax, vload: mcV(mc), lqs: mc.lqs ?? 0, tmag: mc.tmag ?? 20, amag: mc.amag ?? 0 }, rpmMax: rpm, Tmax: T, Pmax: P };
+}
 export const mpcJob = (S, spec, name) => ({ ...minlapJob(S, spec, name), kind: 'mpc', ch: chassisOf(S) });
 /** エンジンの暖まり方（warm.py）。R：最後まで走った記録（台上の WLTC など） */
 export function warmJob(R, name) {
@@ -136,7 +161,7 @@ const CSS = `#pcDlg{border:1px solid var(--line);border-radius:12px;background:v
 #pcDlg::backdrop{background:#0006}#pcDlg h3{margin:0 0 6px}#pcDlg h4{margin:14px 0 4px;font-size:13px}#pcDlg .pcJ{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:6px}#pcDlg .pcR{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #pcDlg .pcR b{flex:1;min-width:150px}#pcDlg progress{width:100%;height:8px}#pcDlg small{color:var(--mute)}#pcDlg .pcK{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px}#pcDlg svg{width:100%;height:auto;display:block}#pcDlg svg text{fill:var(--mute);font-size:11px}
 #pcDlg .pcL{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}#pcDlg .pcL i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}#pcDlg input{width:64px}#pcDlg summary{cursor:pointer;padding:6px 0}#pcDlg .pcQ{width:200px;height:200px;display:block}#pcDlg .pcB{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13px;margin:8px 0}#pcDlg .pcB i{grid-column:1/-1;height:8px;min-width:2px;border-radius:4px;background:var(--mintInk)}`;
-const COL = ['var(--mintInk)', '#e07b00', '#7b8794'];
+const COL = ['var(--mintInk)', '#e07b00', '#7b8794', '#3b7dd8'];
 
 /** 折れ線の図（結果の report.charts の1つ） */
 function chart(c) {
@@ -174,7 +199,7 @@ const readFile = async f => {
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', envelope: '4輪の限界とブレーキ配分', abs: 'ABS の設計と曲がり方の応答', mpc: '予測制御で走らせる', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', envelope: '4輪の限界とブレーキ配分', abs: 'ABS の設計と曲がり方の応答', mpc: '予測制御で走らせる', kc: 'サスの形', motor: 'モーターの電流制御', course: 'コースの標高と傾き', carcheck: '車のデータの検査', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -187,7 +212,8 @@ export async function initPc(api) {
   const D = document.createElement('dialog'); D.id = 'pcDlg'; const go = (k, t) => `<button class="btn" data-x="go" data-k="${k}">${t}</button>`;
   D.innerHTML = `<div class="pcR"><h3 style="flex:1">PC計算（Python）</h3><button class="btn" data-x="close" aria-label="閉じる">×</button></div>
    <div id="pcMain">${!info ? `<p class="msg">PC の Python で計算した結果を見ます。PC の画面の「保存」で作ったファイルを選ぶと、ここで再生できます。ファイルはこの端末の中だけで使い、どこにも送りません。</p><div class="pcR"><button class="btn pri" data-x="file">結果のファイルを開く</button><input type="file" id="pcFile" hidden></div>` : `<p class="msg">いま選んでいる車とコースを PC で計算します。計算中もブラウザ版は使えます。</p>
-   <div class="pcJ"><div class="pcR"><b>14自由度で走らせる</b>${go('lap14', '計算する')}</div><small>GR86 と周回コース。3〜6分</small></div>
+   <details id="pcAsk"><summary><b>計算を頼む</b></summary>
+   <div class="pcJ"><div class="pcR"><b>14自由度で走らせる</b>${go('lap14', '計算する')}</div><small>GR86 と周回コース。1〜2分</small></div>
    <div class="pcJ"><div class="pcR"><b>最短ラップの最適化</b>${go('minlap', '計算する')}</div><small>ラインと速さを同時に決める。全車種、周回コース。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>タイヤとブレーキの温度</b><label>くり返し <input class="inp" id="pcRepsH" type="number" min="1" max="50" value="10"> 回</label>${go('heat', '温度')}${go('stint', 'タイムの変化')}</div><small>直前に最後まで走らせた走りを続けて流す。「タイムの変化」は、タイヤの熱・摩耗、燃料の減り、電池の出力制限で、周ごとのタイムがどう変わるかを出す（周回コース）。数秒〜1分</small></div>
    <div class="pcJ"><div class="pcR"><b>ラップのぶれ幅</b>${go('lapspread', '計算する')}</div><small>グリップや車重などの推定値を同時に振り、どれが一番効くかを見る。全車種、周回コース。数十秒</small></div>
@@ -196,8 +222,10 @@ ${!info ? '' : `
    <div class="pcJ"><div class="pcR"><b>インバーターの寿命</b>${go('life', '計算する')}</div><small>直前に最後まで走らせた EV の素子の温度から、何 km もつかを規格の数え方（ASTM E1049）で出す。数秒</small></div>
    <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。2〜10分</small></div>
    <div class="pcJ"><div class="pcR"><b>限界と制御</b>${go('envelope', '限界と配分')}${go('abs', 'ABS')}${go('mpc', '予測制御で走る')}</div><small>限界と配分：4輪の荷重・舵・滑り・デフを同時に解いた限界と、一番よく止まるブレーキ配分。ABS：効かせ方の設計と止まる距離、ハンドルへの応答。予測制御：先を読みながらタイヤの限界の中で計画どおりに走らせる（再生できる、周回コース）。数秒〜3分</small></div>
+   <div class="pcJ"><div class="pcR"><b>部品の中身</b>${go('kc', 'サスの形')}${go('motor', 'モーターの制御')}</div><small>サスの形：アームの位置から、大きく動いたときのキャンバー・トー・ロールセンターと、アームの力。モーターの制御：スイッチングまで入れた、トルクの立ち上がりと脈動（EV）。1〜30秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>データの確かめ</b>${go('course', 'コースの標高')}${go('carcheck', '車のデータ')}</div><small>コースの標高：国土地理院の標高から、高低差・勾配・左右の傾きを読み、今のデータとくらべる（PC がネットから取る。岡山・暗峠・鈴鹿）。車のデータ：値の範囲と、値どうしのつじつまを調べる</small></div>
    <div class="pcJ"><div class="pcR"><b>エンジン車</b>${go('intake', '気温と気圧')}${go('clutch', '変速中')}${go('warm', '暖まり方')}</div><small>気温と気圧：暑さや標高で出力とラップがどう変わるか（周回コース）。変速中：クラッチの滑りから、変速の時間・ショック・熱。暖まり方：直前の走行を冷えた状態から始めたときの水温・油温と燃料。数秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>実際の日の天気</b><input class="inp" id="pcDay" type="date" style="width:150px">${go('weather', '計算する')}</div><small>その日の観測値（気温・気圧・雨）で、1時間ごとのタイムを出す。路面の濡れと乾きも入れる。PC がネットから観測値を取る（送るのはコースの位置と日付だけ）。岡山・暗峠・鈴鹿。1〜3分</small></div>`}
+   <div class="pcJ"><div class="pcR"><b>実際の日の天気</b><input class="inp" id="pcDay" type="date" style="width:150px">${go('weather', '計算する')}</div><small>その日の観測値（気温・気圧・雨）で、1時間ごとのタイムを出す。路面の濡れと乾きも入れる。PC がネットから観測値を取る（送るのはコースの位置と日付だけ）。岡山・暗峠・鈴鹿。1〜3分</small></div></details>`}
    ${info ? phone() : ''}<p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
   document.body.append(D);
   const pf = D.querySelector('#pcFile'); if (pf) pf.onchange = async () => { const f = pf.files[0]; pf.value = ''; if (f) try { const r = await readFile(f); await store.put(r); msg(`「${r.meta.name}」を開きました`); list(); } catch (e) { msg(e.message); } };
@@ -205,6 +233,7 @@ ${!info ? '' : `
     if (!info.own) return ''; const P = info.phone || [];
     return `<details class="pcJ"><summary><b>スマホで見る</b></summary>${P.length ? P.map(p => `<p class="msg">${esc(p.name)}：カメラで読み取ると、この画面がそのまま開きます。この QR コードは人に見せないでください。</p>${p.qr ? `<img class="pcQ" alt="スマホで開く QR コード" src="data:image/svg+xml,${encodeURIComponent(p.qr)}">` : ''}<small>${esc(p.url)}</small>`).join('') : '<p class="msg">PC の黒い窓を閉じ、pc フォルダの start_phone.bat で起動し直すと、ここに QR コードが出ます。</p>'}<p class="msg">外出先では、結果の「保存」でファイルにし、スマホで公開ページの「PC計算」から開きます。</p></details>`;
   }
+  let seen = null;
   const $ = s => D.querySelector(s), msg = s => { $('#pcMsg').textContent = s; }, view = rep => { $('#pcMain').hidden = rep; $('#pcRep').hidden = !rep; D.scrollTop = 0; };
   const line = t => t.state === 'ok' ? `${t.lap.toFixed(2)} 秒` : t.state === 'ng' ? (/はみ出した/.test(t.why) ? 'はみ出し' : '走り切れず') : t.state === 'run' ? `${Math.round(t.p * 100)}%` : '待ち';
   let timer = 0;
@@ -212,6 +241,7 @@ ${!info ? '' : `
     clearTimeout(timer); if (!D.open) return;
     try {
       const J = await call('');
+      if (seen == null && $('#pcAsk')) $('#pcAsk').open = !J.length; seen = J.length;   // 結果があれば、一覧をすぐ見せる
       $('#pcList').innerHTML = J.map(m => { const k = m.kind || 'lap14', lap = k === 'lap14', p = m.tries.reduce((a, t) => a + (t.state === 'ok' || t.state === 'ng' ? 1 : t.p), 0) / m.tries.length, b = (x, t, c = '') => `<button class="btn${c}" data-x="${x}" data-id="${esc(m.id)}">${t}</button>`;
         return `<div class="pcJ"><div class="pcR"><b>${esc(m.name)}</b><small>${esc(NAMES[k])}・${esc(m.created)}</small></div>
         ${m.state === 'run' ? `<progress value="${p}"></progress>` : ''}${lap ? `<small>グリップの使い方ごと：${m.tries.map(t => `${Math.round(t.use * 100)}%＝${line(t)}`).join('、')}</small>` : ''}
@@ -235,6 +265,10 @@ ${!info ? '' : `
     if (k === 'envelope') return envJob(a[0], a[2]);
     if (k === 'abs') return absJob(a[0], a[2]);
     if (k === 'mpc') return mpcJob(...a);
+    if (k === 'course') return courseJob(...a);
+    if (k === 'carcheck') return carJob(a[0], a[2]);
+    if (k === 'kc') return kcJob(a[0], a[2]);
+    if (k === 'motor') return motorJob(a[0], a[2]);
     if (k === 'intake') return intakeJob(...a);
     if (k === 'weather') return weatherJob(...a, $('#pcDay').value);
     return k === 'lap14' ? makeJob(...a) : { ...minlapJob(...a), kind: k };
