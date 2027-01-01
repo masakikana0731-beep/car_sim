@@ -5,3 +5,6 @@ casadi>=3.7
 pybamm>=26.0
 CoolProp>=7.0
 segno>=1.6          # スマホ用の QR コード
+rainflow>=3.2
+fatpack>=0.7
+optuna>=4.0
