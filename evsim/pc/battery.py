@@ -33,7 +33,7 @@ def loop(job, t, heat):
     b, c = job["bat"], job["cool"]
     Tt, cp, rho = coolant_table()
     Cb = b["cb"] * b["kgPerKwh"] * b["kwh"]
-    Tb, Tc = float(b["T0"]), float(min(b["T0"], c["Tbt"] + 5))
+    Tb, Tc = float(b["T0"]), float(b.get("Tc0", min(b["T0"], c["Tbt"] + 5)))
     out = np.zeros((len(t), 3))
     for i in range(len(t)):
         q = heat(i, Tb)

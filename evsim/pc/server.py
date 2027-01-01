@@ -25,6 +25,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import tune
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 JOBS = HERE / "jobs"
@@ -36,6 +38,8 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "minlap": ("minlap.py", ("numpy", "scipy", "casadi"), "最短ラップの最適化"),
     "battery": ("battery.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度（連続走行）"),
     "heat": ("heat.py", ("numpy",), "タイヤとブレーキの温度"),
+    "stint": ("stint.py", ("numpy", "scipy", "casadi"), "周回を重ねたときのタイム"),
+    "loss3d": ("loss3d.py", ("numpy", "scipy"), "温度と電圧で変わる電費"),
     "life": ("life.py", ("numpy", "rainflow", "fatpack"), "インバーターの寿命"),
     "tune": ("tune.py", ("optuna", "node"), "セッティングの自動探索"),
     "shift": ("tune.py", ("optuna", "node"), "変速の自動探索"),
@@ -73,11 +77,20 @@ def check(job) -> dict:
     if miss:
         raise ValueError("PC に " + "、".join(miss) + " がありません。pip install -r pc/requirements.txt を実行してください")
     out = {"format": "evsim-pc-job/1", "kind": kind, "name": str(job.get("name", ""))[:80], "cls": str(job.get("cls", ""))[:20], "spec": spec if len(json.dumps(spec)) < 4000 else {}, "S": job.get("S")}
-    if kind in ("battery", "batspread"):
+    if kind in ("battery", "batspread", "loss3d"):
         t = arr(job.get("t"), 20, 60000)
         reps = int(num(job.get("reps")))
         if not 1 <= reps <= 50 or t[-1] - t[0] < 10 or (t[-1] - t[0]) * reps > 6 * 3600:
             raise ValueError("くり返しの回数か時間が範囲の外です")
+        if kind == "loss3d":
+            Tj, Vk, nv, nf, n = arr(job.get("Tj"), 2, 8), arr(job.get("Vk"), 2, 8), int(num(job.get("nv"))), int(num(job.get("nf"))), 0
+            n = len(Tj) * len(Vk) * nv * nf
+            if not 0 < n <= 40000 or not 1 <= len(job.get("ax") or []) <= 2:
+                raise ValueError("表の大きさが合いません")
+            A = [{**nums(a, ("k", "dV", "Fmax")), **{k: arr(a.get(k), n, n) for k in ("P", "Li", "Lm")}} for a in job["ax"]]
+            out.update(Tj=Tj, Vk=Vk, nv=nv, nf=nf, ax=A, v=arr(job.get("v"), len(t), len(t)), F=[arr(f, len(t), len(t)) for f in (job.get("F") or [])[:2]], th=nums(job.get("th"), ("Rj", "Cj", "Rw", "Cw", "Cc", "UA0", "UAv", "UAb", "Ta")))
+            if len(out["F"]) != len(A):
+                raise ValueError("データの数が合いません")
         return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
                 "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
     if kind in ("tune", "shift"):
@@ -110,7 +123,11 @@ def check(job) -> dict:
     line = job.get("line") or {}
     n = len(line.get("X") or [])
     out.update(car=nums(job.get("car"), ("m", "front", "h", "Iz", "CdA")), halfWidth=num(job.get("halfWidth")), line={"X": arr(line.get("X"), 200, 20000), **{k: arr(line.get(k), n, n) for k in LINE_KEYS[1:]}})
-    if kind in ("minlap", "lapspread"):
+    if kind == "stint":
+        out.update(reps=int(num(job.get("reps"))), heat=check({**(job.get("heat") or {}), "kind": "heat"}), ev=check({**job["ev"], "kind": "battery"}) if job.get("ev") else None, **nums(job, ("lap0", "mass", "fuel")))
+        if out["reps"] != out["heat"]["reps"]:
+            raise ValueError("回数が合いません")
+    if kind in ("minlap", "lapspread", "stint"):
         g = job.get("ggv") or {}
         u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
         out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))
@@ -120,7 +137,7 @@ def check(job) -> dict:
 
 
 def missing(kind) -> list[str]:
-    return [m for m in KINDS[kind][1] if (shutil.which("node") is None if m == "node" else importlib.util.find_spec(m) is None)]
+    return [m for m in KINDS[kind][1] if (tune.node() is None if m == "node" else importlib.util.find_spec(m) is None)]
 
 
 class Queue:

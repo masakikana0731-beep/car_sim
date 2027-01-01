@@ -39,10 +39,12 @@ def powers(job):
     return n, rep(np.stack([d(a) for a in job["Es"]])), rep(np.stack([d(a) for a in job["Eb"]])), rep(np.stack([at(a) for a in job["Fz"]])), np.tile(at(job["u"]), k)
 
 
-def solve(job):
+def solve(job, state=None, ks=1.0, kb=1.0, slow=1.0):
+    """state：前の周の終わりの温度。ks・kb：タイヤとブレーキの仕事の倍率、slow：時間の伸び（stint.py が使う）。"""
     y, b, Ta, Tr = job["tyre"], job["brake"], job["air"]["Ta"], job["air"]["Tr"]
     n, ps, pb, Fz, u = powers(job)
-    N = len(u)
+    N, h = len(u), DT * slow
+    ps, pb, u = ps * ks / slow, pb * kb / slow, u / slow
     md = np.array([b["mF"], b["mR"]]) * b["c"]
     Cs, Cb = y["C"] * SURF, y["C"] * (1 - SURF)
     p0 = y["kPa"] + 101.3                                                   # 絶対圧。走り出しの温度での値
@@ -51,6 +53,8 @@ def solve(job):
     W = np.zeros(4)
     D, C = np.full(2, float(b["T0"])), np.full(2, float(b["T0"]))
     T1, D1 = np.full(4, float(y["T0"])), np.full(2, float(b["T0"]))           # ブラウザ版と同じ1つの温度
+    if state:
+        S, B, Ga, W, D, C, T1, D1 = (q.copy() for q in state)
     o = {k: np.zeros((N, 4)) for k in ("S", "B", "P", "T1", "g")} | {k: np.zeros((N, 2)) for k in ("D", "C", "D1", "f")}
     fade = lambda T: np.clip(1 - (1 - b["floor"]) * (T - b["on"]) / (b["full"] - b["on"]), b["floor"], 1)
 
@@ -62,19 +66,20 @@ def solve(job):
         hA = y["a"] + y["b"] * u[i]
         slip, hyst = 0.5 * ps[:, i], 0.01 * Fz[:, i] * u[i]
         sb, bg = K_SB * (S - B), K_BG * (B - Ga)
-        S = S + (slip - OUT_S * hA * (S - Ta) - y["hr"] * (S - Tr) - sb) / Cs * DT
-        B = B + (hyst + sb - bg - (1 - OUT_S) * hA * (B - Ta)) / Cb * DT
-        Ga = Ga + bg / Cg * DT
-        T1 = T1 + (slip + hyst - hA * (T1 - Ta) - y["hr"] * (T1 - Tr)) / y["C"] * DT
-        W = W + y["kw"] * ps[:, i] * DT
+        S = S + (slip - OUT_S * hA * (S - Ta) - y["hr"] * (S - Tr) - sb) / Cs * h
+        B = B + (hyst + sb - bg - (1 - OUT_S) * hA * (B - Ta)) / Cb * h
+        Ga = Ga + bg / Cg * h
+        T1 = T1 + (slip + hyst - hA * (T1 - Ta) - y["hr"] * (T1 - Tr)) / y["C"] * h
+        W = W + y["kw"] * ps[:, i] * h
         q, hd = 0.45 * pb[:, i], (5 + 1.8 * u[i]) * b["duct"]                 # 1枚あたり：軸の仕事の90%の半分
         dc = K_D * (D - C)
-        D = D + (q - hd * (D - Ta) - rad(D) - dc) / (md * D_SURF) * DT
-        C = C + dc / (md * (1 - D_SURF)) * DT
-        D1 = D1 + (q - hd * (D1 - Ta) - rad(D1)) / md * DT
+        D = D + (q - hd * (D - Ta) - rad(D) - dc) / (md * D_SURF) * h
+        C = C + dc / (md * (1 - D_SURF)) * h
+        D1 = D1 + (q - hd * (D1 - Ta) - rad(D1)) / md * h
         o["S"][i], o["B"][i], o["T1"][i], o["D"][i], o["C"][i], o["D1"][i] = S, B, T1, D, C, D1
         o["P"][i] = p0 * (Ga + 273.15) / (y["T0"] + 273.15) - 101.3
         o["g"][i], o["f"][i] = grip((S + B) / 2, W), fade(D)
+    solve.state = (S, B, Ga, W, D, C, T1, D1)
     return n, o, W
 
 
