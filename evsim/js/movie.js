@@ -75,8 +75,10 @@ export function createMovie(A) {
 
   async function codecs() { if (mb) return; if (!window.isSecureContext) throw new Error('動画の書き出しは、安全な接続（https）で開いた画面でだけ使えます。PC の pc フォルダの説明（README）の https の中継を足すか、公開ページで開いてください'); if (!('VideoEncoder' in window)) throw new Error('このブラウザは動画の書き出しに対応していません。Chrome の新しい版で開いてください'); mb = await import(MB); }
   /** 選んだ範囲の始めまで（描かずに）走らせ、1枚描いて時間を測る */
-  async function prepare(rewind) {
-    const id = ++job; ready = null; $('#mvGo').disabled = true; $('#mvE').textContent = '計算中…'; $('#mvN').textContent = '';
+  let line = Promise.resolve();   // 準備中に画質などを変えたら、前の準備が止まるのを待ってから始める
+  const prepare = rewind => { const id = ++job; return line = line.then(() => id === job ? prepare1(rewind, id) : 0); };
+  async function prepare1(rewind, id) {
+    ready = null; $('#mvGo').disabled = true; $('#mvE').textContent = '計算中…'; $('#mvN').textContent = '';
     try {
       await codecs(); A.look.force(QS[cfg.q][2]);
       if (rewind) placed = false; if (!placed || !A.simOn) { placed = false; say('範囲の始めまで走らせています…'); if (A.simOn) A.stopSim(); const ok = await A.startSim(); if (id !== job) { if (A.simOn) A.stopSim(); return; } if (!ok) throw new Error('準備を中止しました。範囲を選び直すと、もう一度始めます'); clock = A.simLast; const q = range(), t0 = performance.now(), T0 = A.run.t; let k = 0;
