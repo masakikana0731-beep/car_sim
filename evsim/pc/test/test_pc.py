@@ -81,6 +81,20 @@ def test_grip_scales_circle_lap():
     assert b / a == pytest.approx(1 / math.sqrt(1.1), rel=0.003)          # 円なら、時間はグリップの平方根に反比例
 
 
+def test_heat_is_conserved_without_cooling():
+    import heat
+    t = list(np.arange(0, 60.01, 0.05))
+    w = lambda p: [p * v for v in t]
+    j = {"reps": 3, "t": t, "u": [0.0] * len(t), "Es": [w(1000)] * 4, "Eb": [w(20000)] * 2, "Fz": [[3000.0] * len(t)] * 4, "air": {"Ta": 20, "Tr": 20},
+         "tyre": {"lo": 45, "hi": 95, "cold": 0.004, "hot": 0.003, "C": 8000, "a": 0, "b": 0, "hr": 0, "kw": 1e-8, "wl": 0.04, "T0": 60, "kPa": 230}, "brake": {"on": 450, "full": 650, "duct": 0, "mF": 7, "mR": 5, "c": 460, "eps": 0, "A": 0.15, "floor": 0.65, "T0": 80}}
+    n, o, W = heat.solve(server.check({**job("heat"), **j}))
+    sec = n * 3 * heat.DT
+    assert o["T1"][-1] == pytest.approx(60 + 500 * sec / 8000, rel=1e-6)
+    assert heat.SURF * o["S"][-1] + (1 - heat.SURF) * o["B"][-1] == pytest.approx(o["T1"][-1], abs=1.5)      # 差は中の空気にうつった分
+    assert heat.D_SURF * o["D"][-1, 0] + (1 - heat.D_SURF) * o["C"][-1, 0] == pytest.approx(80 + 9000 * sec / (7 * 460), rel=1e-6)
+    assert W == pytest.approx(1e-8 * 1000 * sec)
+
+
 def test_battery_heat_balance():
     pytest.importorskip("CoolProp")
     import battery
