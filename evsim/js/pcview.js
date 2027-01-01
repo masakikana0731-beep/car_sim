@@ -6,7 +6,7 @@ import { createRun } from './run.js';
 import { massProps } from './mass.js';
 import { nearest } from './track.js';
 import { TH } from './thermal.js';
-import { BRK } from './ext.js';
+import { BRK, FUEL, iceDisp } from './ext.js';
 import { inverterEval } from './inverter.js';
 import { buildEmap } from './emap.js';
 import { driveAxles } from './spec.js';
@@ -66,6 +66,22 @@ export function stintJob(R, reps, name) {
   if (!R || R.kind !== 'course' || !R.res?.lap && !(R.log || []).length) throw new Error('先に、周回コースを最後まで走らせてください');
   const S = JSON.parse(JSON.stringify(R.S)), H = heatJob(R, reps, name), L = R.log.filter(r => r.meas), ev = !R.P.ice, fu = R.P.ext?.fu;
   return { ...minlapJob(S, { ...R.spec, laps: 1 }, name), kind: 'stint', name: H.name, S: null, reps, heat: H, lap0: L.at(-1).t - L[0].t, mass: R.P.m, fuel: ev || !fu ? 0 : fu.L * .745 * (L.at(-1).t - L[0].t) / R.t, ev: ev ? batteryJob(R, 1, name) : null };
+}
+const iceOf = S => { const i = S.ice; if (S.veh.pt !== 'ice' || !i) throw new Error('エンジン車を選んでください'); return { TQ: i.TQ, gears: i.gears, final: i.final, eta: i.eta, redline: i.redline, idle: i.idle, disp: iceDisp(i), etaI: i.etaI ?? FUEL.etaI, fmepK: i.fmepK ?? 1, tCut: i.tCut ?? .25 }; };
+/** 吸気の温度と気圧（intake.py）、変速中の動き（clutch.py） */
+export const intakeJob = (S, spec, name) => ({ ...minlapJob(S, spec, name), kind: 'intake', S: null, ice: iceOf(S) });
+export const clutchJob = (S, name) => { const d = massProps(S), v = S.veh, t = v.trans || 'mt'; if (t !== 'mt' && t !== 'seq') throw new Error('MT かシーケンシャルの車だけです'); return { format: 'evsim-pc-job/1', kind: 'clutch', name: name.split('：')[0] + '：変速', cls: S.cls, spec: {}, S: null, ice: iceOf(S), body: { m: d.m, R: (v.tr || 320) / 1000, CdA: v.CdA, crr: v.crr ?? .01, It: v.It ?? 1.1 } }; };
+/** エンジンの暖まり方（warm.py）。R：最後まで走った記録（台上の WLTC など） */
+export function warmJob(R, name) {
+  if (!R || R.pc || !R.finished || R.failed || !R.P.ice) throw new Error('先に、エンジン車でコースか台上（WLTC など）を最後まで走らせてください');
+  const L = R.log.filter(r => r.meas && r.rpm != null), k = Math.max(1, Math.ceil(L.length / 20000)), A = L.filter((_, i) => i % k === 0), n = f => A.map(r => +f(r).toFixed(3));
+  if (A.length < 20) throw new Error('エンジンの記録がありません'); return { format: 'evsim-pc-job/1', kind: 'warm', name, cls: R.S.cls, spec: R.spec, S: null, ice: iceOf(R.S), vmax: R.S.veh.vmax, t: n(r => r.t), v: n(r => r.v / 3.6), rpm: n(r => r.rpm), Tq: n(r => Math.max(0, r.Tq || 0)), thr: n(r => r.thr || 0) };
+}
+/** 実際の日の天気（weather.py）。場所は公開のコースの位置だけ */
+const PLACE = { oka: [34.915, 134.221], kur: [34.664, 135.667], suz: [34.843, 136.541] };
+export function weatherJob(S, spec, name, day) {
+  const k = Object.keys(PLACE).find(p => (spec.course || '').startsWith(p)); if (!k) throw new Error('この場所の位置が登録されていません（岡山・暗峠・鈴鹿だけ）'); if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('日付を選んでください');
+  return { ...tuneJob(S, spec, `${name}：${day}`, 'weather'), day, lat: PLACE[k][0], lon: PLACE[k][1] };
 }
 /** インバーターの寿命（life.py）に渡す仕事。素子の温度の時系列は、ブラウザ版の評価（inverter.js）の値 */
 export async function lifeJob(R, name) {
@@ -144,7 +160,7 @@ const readFile = async f => {
 
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
-  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
+  let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
   if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
@@ -164,7 +180,9 @@ export async function initPc(api) {
    <div class="pcJ"><div class="pcR"><b>電池の温度</b><label>くり返し <input class="inp" id="pcReps" type="number" min="1" max="50" value="5"> 回</label>${go('battery', '計算する')}${go('batspread', 'ぶれ幅')}${go('loss3d', '電費の変化')}</div><small>直前に最後まで走らせた EV の電力を続けて流す。「ぶれ幅」は発熱や冷却の推定値を振って、どれが効くかを見る。「電費の変化」は、素子の温度と電池の電圧で損失が変わる分を入れる。数秒〜1分</small></div>`}
 ${!info ? '' : `
    <div class="pcJ"><div class="pcR"><b>インバーターの寿命</b>${go('life', '計算する')}</div><small>直前に最後まで走らせた EV の素子の温度から、何 km もつかを規格の数え方（ASTM E1049）で出す。数秒</small></div>
-   <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。2〜10分</small></div>`}
+   <div class="pcJ"><div class="pcR"><b>自動探索</b>${go('tune', 'セッティング')}${go('shift', '変速（燃費）')}</div><small>セッティング：ばね・スタビ・ブレーキ配分などを変えて、選んだコースで一番速い組み合わせを探す。変速：エンジン車の WLTC の燃料が一番少ない回転を探す。2〜10分</small></div>
+   <div class="pcJ"><div class="pcR"><b>エンジン車</b>${go('intake', '気温と気圧')}${go('clutch', '変速中')}${go('warm', '暖まり方')}</div><small>気温と気圧：暑さや標高で出力とラップがどう変わるか（周回コース）。変速中：クラッチの滑りから、変速の時間・ショック・熱。暖まり方：直前の走行を冷えた状態から始めたときの水温・油温と燃料。数秒</small></div>
+   <div class="pcJ"><div class="pcR"><b>実際の日の天気</b><input class="inp" id="pcDay" type="date" style="width:150px">${go('weather', '計算する')}</div><small>その日の観測値（気温・気圧・雨）で、1時間ごとのタイムを出す。路面の濡れと乾きも入れる。PC がネットから観測値を取る（送るのはコースの位置と日付だけ）。岡山・暗峠・鈴鹿。1〜3分</small></div>`}
    ${info ? phone() : ''}<p class="msg" id="pcMsg" role="status"></p><div id="pcList"></div></div><div id="pcRep" hidden></div>`;
   document.body.append(D);
   const pf = D.querySelector('#pcFile'); if (pf) pf.onchange = async () => { const f = pf.files[0]; pf.value = ''; if (f) try { const r = await readFile(f); await store.put(r); msg(`「${r.meta.name}」を開きました`); list(); } catch (e) { msg(e.message); } };
@@ -191,12 +209,16 @@ ${!info ? '' : `
     if (k === 'stint') return stintJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
     if (k === 'loss3d') return lossJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName());
     if (k === 'life') return lifeJob(api.run(), api.ranName());
+    if (k === 'warm') return warmJob(api.run(), api.ranName());
+    if (k === 'clutch') return clutchJob(JSON.parse(JSON.stringify(api.S())), api.name());
     if (k === 'shift') return tuneJob(JSON.parse(JSON.stringify(api.S())), {}, api.name(), k);
     if (k === 'heat') return heatJob(api.run(), Math.round(+$('#pcRepsH').value) || 1, api.ranName());
     if (k === 'battery' || k === 'batspread') return { ...batteryJob(api.run(), Math.round(+$('#pcReps').value) || 1, api.ranName()), kind: k };
     if (api.kind() !== 'course') throw new Error('コースの走りを選んでください'); if (k === 'lap14' && api.S().cls !== 'gr86') throw new Error('GR86 を選んでください');
     const a = [JSON.parse(JSON.stringify(api.S())), { ...api.spec(), laps: 1 }, api.name()];
     if (k === 'tune') return tuneJob(...a, k);
+    if (k === 'intake') return intakeJob(...a);
+    if (k === 'weather') return weatherJob(...a, $('#pcDay').value);
     return k === 'lap14' ? makeJob(...a) : { ...minlapJob(...a), kind: k };
   };
   D.onclick = async e => {

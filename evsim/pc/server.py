@@ -40,6 +40,10 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "heat": ("heat.py", ("numpy",), "タイヤとブレーキの温度"),
     "stint": ("stint.py", ("numpy", "scipy", "casadi"), "周回を重ねたときのタイム"),
     "loss3d": ("loss3d.py", ("numpy", "scipy"), "温度と電圧で変わる電費"),
+    "intake": ("intake.py", ("numpy", "scipy", "casadi", "cantera"), "気温と気圧の影響"),
+    "clutch": ("clutch.py", ("numpy", "scipy"), "変速中の動き"),
+    "warm": ("warm.py", ("numpy", "scipy", "CoolProp"), "エンジンの暖まり方"),
+    "weather": ("weather.py", ("numpy", "meteostat", "node"), "実際の日の天気"),
     "life": ("life.py", ("numpy", "rainflow", "fatpack"), "インバーターの寿命"),
     "tune": ("tune.py", ("optuna", "node"), "セッティングの自動探索"),
     "shift": ("tune.py", ("optuna", "node"), "変速の自動探索"),
@@ -64,6 +68,12 @@ def arr(v, lo, hi) -> list:
     if not isinstance(v, list) or not lo <= len(v) <= hi:
         raise ValueError("データの長さが合いません")
     return [num(x) for x in v]
+
+
+def engine(d) -> dict:
+    d = d or {}
+    TQ = d.get("TQ") or []
+    return {**nums(d, ("final", "eta", "redline", "idle", "disp", "etaI", "fmepK", "tCut")), "gears": arr(d.get("gears"), 2, 12), "TQ": [arr(q, 2, 2) for q in TQ[:60]]}
 
 
 def check(job) -> dict:
@@ -93,10 +103,21 @@ def check(job) -> dict:
                 raise ValueError("データの数が合いません")
         return {**out, "reps": reps, "t": t, "P": arr(job.get("P"), len(t), len(t)), "bat": nums(job.get("bat"), ("kwh", "V", "R", "soc0", "T0", "cb", "kgPerKwh")),
                 "cool": nums(job.get("cool"), ("UAb", "uaK", "UAch", "Tch", "Tbt", "Qb", "lpm", "vol"))}
-    if kind in ("tune", "shift"):
+    if kind == "clutch":
+        return {**out, "ice": engine(job.get("ice")), "body": nums(job.get("body"), ("m", "R", "CdA", "crr", "It"))}
+    if kind == "warm":
+        t = arr(job.get("t"), 20, 60000)
+        return {**out, "ice": engine(job.get("ice")), "vmax": num(job.get("vmax")), "t": t, **{k: arr(job.get(k), len(t), len(t)) for k in ("v", "rpm", "Tq", "thr")}}
+    if kind == "intake":
+        out["ice"] = engine(job.get("ice"))
+    if kind == "weather":
+        if not re.fullmatch(r"(19|20)\d\d-\d\d-\d\d", str(job.get("day"))):
+            raise ValueError("日付を選んでください")
+        out.update(day=job["day"], **nums(job, ("lat", "lon")))
+    if kind in ("tune", "shift", "weather"):
         if not isinstance(out["S"], dict) or not isinstance(out["S"].get("veh"), dict):
             raise ValueError("車のデータがありません")
-        if kind == "tune" and not isinstance(spec.get("course"), str):
+        if kind != "shift" and not isinstance(spec.get("course"), str):
             raise ValueError("コースの走りを選んでください")
         return out
     if kind == "life":
@@ -127,7 +148,7 @@ def check(job) -> dict:
         out.update(reps=int(num(job.get("reps"))), heat=check({**(job.get("heat") or {}), "kind": "heat"}), ev=check({**job["ev"], "kind": "battery"}) if job.get("ev") else None, **nums(job, ("lap0", "mass", "fuel")))
         if out["reps"] != out["heat"]["reps"]:
             raise ValueError("回数が合いません")
-    if kind in ("minlap", "lapspread", "stint"):
+    if kind in ("minlap", "lapspread", "stint", "intake"):
         g = job.get("ggv") or {}
         u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
         out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))
@@ -180,7 +201,7 @@ class Queue:
     def work(self, quick: bool):
         while True:
             with self.lock:
-                mine = lambda: next((i for i, (j, _) in enumerate(self.todo) if (self.jobs.get(j, {}).get("kind") not in ("lap14", "tune", "shift")) == quick), None)
+                mine = lambda: next((i for i, (j, _) in enumerate(self.todo) if (self.jobs.get(j, {}).get("kind") not in ("lap14", "tune", "shift", "weather")) == quick), None)
                 while mine() is None:
                     self.wake.wait()
                 jid, k = self.todo.pop(mine())
