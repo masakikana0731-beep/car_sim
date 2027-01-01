@@ -239,6 +239,7 @@ class Handler(SimpleHTTPRequestHandler):
     q: Queue
     key: str | None
     hosts: set[str]
+    phone: list[dict] = []           # スマホで開くアドレス（この PC の画面にだけ渡す）
 
     def log_message(self, *a):
         pass
@@ -282,7 +283,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         p = urlsplit(self.path).path
         if p == "/api/info":
-            return self.reply(200, {"app": "evsim-pc/1", "kinds": {k: {"name": v[2], "missing": missing(k)} for k, v in KINDS.items()}})
+            own = self.client_address[0] in ("127.0.0.1", "::1")
+            return self.reply(200, {"app": "evsim-pc/1", "own": own, "phone": self.phone if own else [], "kinds": {k: {"name": v[2], "missing": missing(k)} for k, v in KINDS.items()}})
         if p == "/api/jobs":
             with self.q.lock:
                 return self.reply(200, sorted(self.q.jobs.values(), key=lambda m: m["id"], reverse=True))
@@ -329,16 +331,36 @@ def lan_ip() -> str | None:
         return None
 
 
+def far_ip() -> str | None:
+    """Tailscale（自分の端末だけの通信路）が入っていれば、そのアドレス。外出先のスマホから使える。"""
+    try:
+        ips = {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        return None
+    return next((i for i in sorted(ips) if i.startswith("100.") and 64 <= int(i.split(".")[1]) < 128), None)
+
+
+def qr(url) -> str:
+    try:
+        import io
+        import segno
+        b = io.BytesIO()
+        segno.make(url, error="m").save(b, kind="svg", scale=5, border=3, dark="#000", light="#fff", xmldecl=False, svgns=True)
+        return b.getvalue().decode()
+    except ImportError:
+        return ""
+
+
 def main():
     ap = argparse.ArgumentParser(description="evsim を PC で計算して、いつもの画面で見る")
     ap.add_argument("--lan", action="store_true", help="同じ Wi-Fi の端末からも開けるようにする")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) - 1)), help="同時に計算する本数")
     a = ap.parse_args()
-    ip = lan_ip() if a.lan else None
+    ip, far = (lan_ip(), far_ip()) if a.lan else (None, None)
     Handler.q = Queue(a.workers)
     Handler.key = None
-    Handler.hosts = {f"{h}:{a.port}" for h in ("localhost", "127.0.0.1", *([ip] if ip else []))}
+    Handler.hosts = {f"{h}:{a.port}" for h in ("localhost", "127.0.0.1", *filter(None, (ip, far)))}
     if a.lan:
         kf = JOBS / "key.txt"
         if not kf.exists():
@@ -347,7 +369,13 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), functools.partial(Handler, directory=str(ROOT)))
     print(f"この PC で開く    http://localhost:{a.port}/")
     if a.lan:
-        print(f"スマホで開く      http://{ip}:{a.port}/?key={Handler.key}" if ip else "Wi-Fi のアドレスが分かりませんでした")
+        for name, i in (("同じ Wi-Fi のスマホ", ip), ("外出先のスマホ（Tailscale）", far)):
+            if i:
+                url = f"http://{i}:{a.port}/?key={Handler.key}"
+                Handler.phone.append({"name": name, "url": url, "qr": qr(url)})
+                print(f"{name}で開く  {url}")
+        if not ip:
+            print("Wi-Fi のアドレスが分かりませんでした")
     print(f"同時に {a.workers} 本まで計算します。終わるときは Ctrl+C", flush=True)
     try:
         srv.serve_forever()
