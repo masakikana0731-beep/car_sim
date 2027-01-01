@@ -229,13 +229,21 @@ def lap(job: dict, use: float, say=lambda d: None, back: int = 150):
     drv.i = i0
     f, rows, t, n, last, t0 = car.derivatives, [], 0.0, 0, i0, None
     _, out = f(0.0, x, {}, want_outputs=True)
+    try:
+        from fast14 import compile_step
+        quick = compile_step(car)                                     # Numba があれば機械語で（同じ式、約10倍速い）
+    except ImportError:
+        quick = None
     wall, done, off_max = time.time(), 0, 0.0
     tmax = 2.5 * float((L.ds / V).sum())
     fail = None
     while True:
         inp = drv(t, x, out)
-        k1 = f(t, x, inp); k2 = f(t, x + DT / 2 * k1, inp); k3 = f(t, x + DT / 2 * k2, inp); k4 = f(t, x + DT * k3, inp)
-        x = x + DT / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        if quick:
+            x = quick(x, inp["steer"], inp["throttle"], inp["brake"], car.gear, float(car.sin_grade), float(car.road.mu), DT)
+        else:
+            k1 = f(t, x, inp); k2 = f(t, x + DT / 2 * k1, inp); k3 = f(t, x + DT / 2 * k2, inp); k4 = f(t, x + DT * k3, inp)
+            x = x + DT / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
         t += DT; n += 1
         car.shift_logic(x, inp["throttle"])
         if n % 5 == 0:

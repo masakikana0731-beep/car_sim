@@ -43,6 +43,10 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "envelope": ("envelope.py", ("numpy", "casadi"), "4輪の限界とブレーキ配分"),
     "abs": ("abs_design.py", ("numpy", "scipy", "control"), "ABS の設計と曲がり方の応答"),
     "mpc": ("mpc.py", ("numpy", "scipy", "casadi", "do_mpc"), "予測制御で走らせる"),
+    "kc": ("kc.py", ("numpy", "scipy", "sympy"), "サスの形"),
+    "motor": ("motor.py", ("numpy", "motulator"), "モーターの電流制御"),
+    "course": ("course.py", ("numpy", "scipy", "casadi", "shapely", "PIL"), "コースの標高と傾き"),
+    "carcheck": ("carcheck.py", ("numpy", "pydantic", "pint"), "車のデータの検査"),
     "intake": ("intake.py", ("numpy", "scipy", "casadi", "cantera"), "気温と気圧の影響"),
     "clutch": ("clutch.py", ("numpy", "scipy"), "変速中の動き"),
     "warm": ("warm.py", ("numpy", "scipy", "CoolProp"), "エンジンの暖まり方"),
@@ -122,6 +126,17 @@ def check(job) -> dict:
         if kind == "envelope":
             u, f = arr(job.get("us"), 1, 6), arr(job.get("fs"), 5, 30)
             return {**out, "us": u, "fs": f, "ay": arr(job.get("ay"), len(u), len(u)), **{k: arr(job.get(k), len(u) * len(f), len(u) * len(f)) for k in ("ax", "bx")}}
+    if kind == "carcheck":
+        return {**out, "ice": engine(job["ice"]) if job.get("ice") else None, "car": nums(job.get("car"), ("L", "T", "tr", "CdA", "crr", "h", "fr", "Cf", "Cr", "bF", "kf", "kr", "zeta", "vmax", "etaM", "m", "Iz", "a", "mu", "P", "pF", "pR", "tqF", "tqR"))}
+    if kind == "kc":
+        for k in ("F", "R"):
+            g = job.get(k) or {}
+            if g.get("kind") not in ("strut", "dw", "beam"):
+                raise ValueError("サスの種類が分かりません")
+            out[k] = {"kind": g["kind"], **nums(g, ("front", "R", "T", "trail", "scrub", "rc", "cam", "toe", "lon", "Fz"))}
+        return out
+    if kind == "motor":
+        return {**out, **nums(job, ("rpmMax", "Tmax", "Pmax")), "mc": nums(job.get("mc"), ("pp", "psi", "ld", "lq", "rs", "imax", "vload", "lqs", "tmag", "amag"))}
     if kind == "clutch":
         return {**out, "ice": engine(job.get("ice")), "body": nums(job.get("body"), ("m", "R", "CdA", "crr", "It"))}
     if kind == "warm":
@@ -162,12 +177,16 @@ def check(job) -> dict:
         raise ValueError("14自由度の車両モデルがあるのは、今は GR86 だけです")
     line = job.get("line") or {}
     n = len(line.get("X") or [])
+    if kind == "course":
+        out.update(closed=bool(job.get("closed")), Z=arr(job.get("Z"), n, n), K=arr(job.get("K"), n, n), geo=nums(job.get("geo"), ("lat0", "lon0", "ax", "bx", "ay", "by")))
+        if not out["closed"]:
+            return {**out, "line": {"X": arr(line.get("X"), 200, 20000), **{k: arr(line.get(k), n, n) for k in LINE_KEYS[1:]}}}
     out.update(car=nums(job.get("car"), ("m", "front", "h", "Iz", "CdA")), halfWidth=num(job.get("halfWidth")), line={"X": arr(line.get("X"), 200, 20000), **{k: arr(line.get(k), n, n) for k in LINE_KEYS[1:]}})
     if kind == "stint":
         out.update(reps=int(num(job.get("reps"))), heat=check({**(job.get("heat") or {}), "kind": "heat"}), ev=check({**job["ev"], "kind": "battery"}) if job.get("ev") else None, **nums(job, ("lap0", "mass", "fuel")))
         if out["reps"] != out["heat"]["reps"]:
             raise ValueError("回数が合いません")
-    if kind in ("minlap", "lapspread", "stint", "intake", "mpc"):
+    if kind in ("minlap", "lapspread", "stint", "intake", "mpc", "course"):
         g = job.get("ggv") or {}
         u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
         out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))

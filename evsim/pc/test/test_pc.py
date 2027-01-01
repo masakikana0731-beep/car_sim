@@ -229,3 +229,68 @@ def test_abs_beats_locked_wheels():
     lock, ab = A.stop(CH, k, "lock", v0=15)[0], A.stop(CH, k, "abs", ([5, 50], [K, K]), v0=15)[0]
     assert ab < 0.8 * lock
     assert all(A.yaw(CH, 30).poles().real < 0)
+
+
+def test_fast14_is_the_same():
+    """機械語にした式が、もとの Python の式と同じ値になる。"""
+    pytest.importorskip("numba")
+    import course14 as c
+    import fast14
+    car = c.CourseCar(c.params_from({}), c.FlatRoad())
+    f, rng = fast14.compile_step(car).deriv, np.random.default_rng(1)
+    for _ in range(50):
+        x = car.initial_state(rng.uniform(5, 55))
+        x[2:12] += rng.normal(0, 1, 10) * [1, 0, .5, .3, .01, .1, .02, .2, .01, .1]
+        x[12:16], x[16:20], x[24:28], x[28:32] = rng.normal(0, .05, 4), rng.normal(0, .3, 4), rng.normal(0, .06, 4), rng.normal(0, .09, 4)
+        i = dict(steer=rng.normal(0, 1), throttle=rng.uniform(), brake=rng.uniform())
+        car.gear, car.sin_grade, car.road.mu = int(rng.integers(1, 7)), 0.02, 0.9
+        a = car.derivatives(0, x, i)
+        assert f(x, i["steer"], i["throttle"], i["brake"], car.gear, 0.02, 0.9) == pytest.approx(a, rel=1e-9, abs=1e-9)
+
+
+def test_suspension_shape_hits_targets():
+    pytest.importorskip("sympy")
+    import kc
+    for kind in ("strut", "dw"):
+        g = dict(front=1, R=.315, T=1.535, trail=.02, scrub=.05, rc=.075, cam=-1.4, toe=-.1, lon=.03)
+        c, got, _ = kc.fit(kind, g)
+        assert got[:4] == pytest.approx([g["rc"], g["cam"], g["toe"], g["lon"]], abs=1e-3)
+        assert np.abs(c.forces([0, 0, 3000])).max() < 1                 # 真上からの力は、ばねだけが受ける
+
+
+def test_motor_follows_torque():
+    pytest.importorskip("motulator")
+    import motor
+    m = dict(pp=3, psi=68.57, ld=.09, lq=.2454, rs=5.3, imax=846, vload=326, lqs=.25, tmag=80, amag=-.0011)
+    t, T, _, _ = motor.simulate(m, 3000, 0, 200, 10e3, t2=0.02)
+    assert np.abs(T[t < .011].mean()) < 5 and T[t > .017].mean() == pytest.approx(200, rel=.03)
+
+
+def test_elevation_and_bank():
+    for q in ("shapely", "PIL"):
+        pytest.importorskip(q)
+    import course
+    g = dict(lat0=34.9, lon0=134.2, ax=1, bx=0, ay=1, by=0)
+    n = 1200
+    a = np.arange(n) * 2 * np.pi / n
+    R = n / 2 / np.pi
+    cx, cy = R * np.cos(a), R * np.sin(a)
+
+    def get(k, z, x, y):                                                     # 内側へ 5% 下がるすり鉢
+        px = (np.arange(256) + .5) / 256
+        lon, lat = (x + px) / 2 ** z * 360 - 180, np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (y + px) / 2 ** z))))
+        LA, LO = np.meshgrid(lat, lon, indexing="ij")
+        X, Y = np.radians(LO - g["lon0"]) * course.RE * np.cos(np.radians(g["lat0"])), np.radians(LA - g["lat0"]) * course.RE
+        return 100 + .05 * np.hypot(X, Y)
+    L = dict(cx=cx, cy=cy, nx=-np.cos(a), ny=-np.sin(a), hw=np.full(n, 5.), X=cx, Y=cy)
+    r = course.build(dict(line=L, geo=g, closed=True, Z=np.zeros(n), K=np.full(n, 1 / R)), get)
+    k = dict(map(tuple, r["kpis"]))
+    assert k["形の検査"] == "問題なし"
+    assert float(k["曲がりでの左右の傾き：平均／いちばん助けになる所／いちばん逆向きの所"].split("／")[0]) == pytest.approx(5, abs=.3)
+
+
+def test_parquet_round_trip(tmp_path):
+    pq = pytest.importorskip("pyarrow.parquet")
+    import cli
+    cli.write({"cols": ["t", "u"], "rows": [[0, 1.5], [1, 2.5]]}, tmp_path / "a.parquet")
+    assert pq.read_table(tmp_path / "a.parquet").to_pydict() == {"t": [0, 1], "u": [1.5, 2.5]}

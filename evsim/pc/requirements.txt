@@ -13,3 +13,11 @@ cantera>=3.1
 meteostat>=2.0,<3
 do-mpc>=5.0
 control>=0.10
+sympy>=1.12
+motulator>=0.32
+shapely>=2.0
+pydantic>=2
+pint>=0.24
+pillow
+numba>=0.61
+pyarrow
