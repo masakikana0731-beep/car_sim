@@ -28,8 +28,10 @@ def smooth(a, n):
     return np.convolve(np.concatenate([a[-n:], a, a[:n]]), k, "valid")
 
 
-def solve(job: dict, step: float = 6.0, hold: bool = False):
-    """hold=True なら今のラインに固定して、速さだけを最適化する（差の内訳を見るため）。"""
+def solve(job: dict, step: float = 6.0, hold: bool = False, mod: dict | None = None):
+    """hold=True なら今のラインに固定して、速さだけを最適化する（差の内訳を見るため）。
+    mod：推定値を振るときの倍率（spread.py）。mu＝タイヤ、lat＝横の限界だけ、m＝車重、CdA＝空気抵抗、F＝駆動力。"""
+    q = {"mu": 1.0, "lat": 1.0, "m": 1.0, "CdA": 1.0, "F": 1.0, **(mod or {})}
     L, g = job["line"], job["ggv"]
     a = lambda k: np.array(L[k], float)
     cx, cy = a("cx"), a("cy")
@@ -64,17 +66,23 @@ def solve(job: dict, step: float = 6.0, hold: bool = False):
     spl = lambda k, v: ca.interpolant(k, "bspline", [ug], PchipInterpolator(us, v)(ug))
     ay_t, ax_t, bx_t = spl("ay", np.array(g["ay"], float)), spl("ax", AX[0]), spl("bx", BX[0])
     grip = float(AX[:3, :6].max())
+    drag = 0.6 * job["car"]["CdA"] * us ** 2 / job["car"]["m"]                 # 表の加速は空気抵抗を引いたあとの値
     slow = us < 30
 
     def power(t, top):
         e = []
-        for i, q in enumerate(fs):
-            if 0.5 < q < 0.97:
+        for i, fi in enumerate(fs):
+            if 0.5 < fi < 0.97:
                 r = np.minimum(t[i] / top, 0.99)
-                e += list((np.log(1 - r ** 2) / math.log(q))[slow & (t[i] < 0.97 * AX[0] if t is AX else slow)])
+                e += list((np.log(1 - r ** 2) / math.log(fi))[slow & (t[i] < 0.97 * AX[0] if t is AX else slow)])
         return float(np.clip(np.median(e), 2, 8)) if e else 2.0
     pa, pb = power(AX, grip), power(BX, BX[0])
     vtop = min(float(g["vtop"]), us[-1])
+    if mod:
+        ay_t = spl("ay", np.array(g["ay"], float) * q["mu"] * q["lat"])
+        ax_t = spl("ax", ((AX[0] + drag) * q["F"] - drag * q["CdA"]) / q["m"])
+        bx_t = spl("bx", BX[0] * q["mu"] + drag * (q["CdA"] / q["m"] - q["mu"]))
+        grip *= q["mu"]
 
     o = ca.Opti()
     n, xi, v = o.variable(N), o.variable(N), o.variable(N)     # 横ずれ [m]、ラインの向きのずれ [rad]、速さ [10 m/s]

@@ -35,6 +35,8 @@ KINDS = {                            # 計算の種類：動かすファイル�
     "lap14": ("course14.py", ("numpy",), "14自由度で走らせる"),
     "minlap": ("minlap.py", ("numpy", "scipy", "casadi"), "最短ラップの最適化"),
     "battery": ("battery.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度（連続走行）"),
+    "lapspread": ("spread.py", ("numpy", "scipy", "casadi"), "ラップのぶれ幅"),
+    "batspread": ("spread.py", ("numpy", "scipy", "pybamm", "CoolProp"), "電池の温度のぶれ幅"),
 }
 MAX_BODY = 4_000_000
 LINE_KEYS = ("X", "Y", "sinG", "mu", "cx", "cy", "nx", "ny", "hw")
@@ -67,7 +69,7 @@ def check(job) -> dict:
     if miss:
         raise ValueError("PC に " + "、".join(miss) + " がありません。pip install -r pc/requirements.txt を実行してください")
     out = {"format": "evsim-pc-job/1", "kind": kind, "name": str(job.get("name", ""))[:80], "cls": str(job.get("cls", ""))[:20], "spec": spec if len(json.dumps(spec)) < 4000 else {}, "S": job.get("S")}
-    if kind == "battery":
+    if kind in ("battery", "batspread"):
         t = arr(job.get("t"), 20, 60000)
         reps = int(num(job.get("reps")))
         if not 1 <= reps <= 50 or t[-1] - t[0] < 10 or (t[-1] - t[0]) * reps > 6 * 3600:
@@ -79,7 +81,7 @@ def check(job) -> dict:
     line = job.get("line") or {}
     n = len(line.get("X") or [])
     out.update(car=nums(job.get("car"), ("m", "front", "h", "Iz", "CdA")), halfWidth=num(job.get("halfWidth")), line={"X": arr(line.get("X"), 200, 20000), **{k: arr(line.get(k), n, n) for k in LINE_KEYS[1:]}})
-    if kind == "minlap":
+    if kind in ("minlap", "lapspread"):
         g = job.get("ggv") or {}
         u, f = arr(g.get("u"), 8, 60), arr(g.get("f"), 5, 30)
         out["car"].update(nums(job.get("car"), ("L", "T", "R", "rsF", "rollGrad", "pitchGrad")))
