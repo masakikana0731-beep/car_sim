@@ -205,7 +205,9 @@ const readFile = async f => {
 /** api：{ S(), spec(), kind(), name(), run(), play(job, result, 並べるか) } */
 export async function initPc(api) {
   let info = null, call; const NAMES = { lap14: '14自由度で走らせる', minlap: '最短ラップの最適化', battery: '電池の温度（連続走行）', heat: 'タイヤとブレーキの温度', stint: '周回を重ねたときのタイム', loss3d: '温度と電圧で変わる電費', life: 'インバーターの寿命', envelope: '4輪の限界とブレーキ配分', abs: 'ABS の設計と曲がり方の応答', mpc: '予測制御で走らせる', kc: 'サスの形', motor: 'モーターの電流制御', course: 'コースの標高と傾き', carcheck: '車のデータの検査', intake: '気温と気圧の影響', clutch: '変速中の動き', warm: 'エンジンの暖まり方', weather: '実際の日の天気', tune: 'セッティングの自動探索', shift: '変速の自動探索', lapspread: 'ラップのぶれ幅', batspread: '電池の温度のぶれ幅' };
-  if (location.protocol === 'http:') try { const r = await fetch('/api/info'), j = r.ok ? await r.json() : {}; if (j.app === 'evsim-pc/1') info = j; } catch (e) { }
+  // PC から開いた画面か：http（PC の中・Wi-Fi）か、Tailscale の名前（https）。公開ページでは聞きに行かない
+  const onPc = location.protocol === 'http:' || location.hostname.endsWith('.ts.net'), ping = async () => { const r = await fetch('/api/info', { signal: AbortSignal.timeout(8000) }), j = r.ok ? await r.json() : {}; return j.app === 'evsim-pc/1' ? j : null; };
+  if (onPc) for (let k = 0; k < 2 && !info; k++) try { info = await ping(); if (!info) break; } catch (e) { }
   if (info) call = async (u, body) => { const r = await fetch('/api/jobs' + u, body == null ? undefined : { method: 'POST', headers: { 'X-Evsim': '1' }, body }), j = await r.json(); if (!r.ok) throw new Error(j.err || r.status); return j; };
   else {
     let L = []; try { L = (await import('../results/index.js')).default; } catch (e) { }
@@ -250,6 +252,7 @@ export async function initPc(api) {
     if ((has('c') || has('o')) && !co) return 'コースの走りを選ぶ'; if (has('o') && /^kuragari/.test(trackId(api.spec()) || '')) return '周回コース（岡山など）を選ぶ'; return '';
   }
   function ask() {
+    if (!info && location.hostname.endsWith('.ts.net')) { $('#pcAsk').innerHTML = '<p class="msg">PC につながっていません。スマホの Tailscale がオンか、電波が届いているかを見て、つなぎ直してください。それでもだめなら、PC が止まっています（PC で start_phone.bat を開くと戻ります）。</p><button class="btn pri" data-x="again">つなぎ直す</button>'; return; }
     if (!info) { $('#pcAsk').innerHTML = '<p class="msg">計算は PC で動きます。PC につないで開いた画面では、ここから計算を頼めます。PC の pc フォルダの start_phone.bat を開いておくと、スマホからもつながります。</p>'; return; }
     const day = $('#pcDay')?.value, reps = $('#pcRepsH')?.value, op = [...D.querySelectorAll('.pcG')].map(e => e.open);
     $('#pcAsk').innerHTML = `<div class="pcA"><span>計算する車とコース</span><b>${esc(api.name())}</b><button class="btn" data-x="close">変える</button></div>` + G.map(([n, head, L], i) => `<details class="pcG"${(op.length ? op[i] : !i) ? ' open' : ''}><summary>${n}</summary>${head}${L.map(([k, t, d, need]) => { const w = why(need); return `<div class="pcN"><b>${t}</b><small>${d}${w ? `<br>→ ${w}と使えます` : ''}</small><button class="btn${w ? '' : ' pri'}" data-x="go" data-k="${k}"${w ? ' disabled' : ''}>計算</button></div>`; }).join('')}</details>`).join('');
@@ -265,7 +268,7 @@ export async function initPc(api) {
     if (!info.own) return ''; const P = info.phone || [];
     return `<details class="pcJ"><summary><b>スマホで見る</b></summary>${P.length ? P.map(p => `<p class="msg">${esc(p.name)}：カメラで読み取ると、この画面がそのまま開きます。この QR コードは人に見せないでください。</p>${p.qr ? `<img class="pcQ" alt="スマホで開く QR コード" src="data:image/svg+xml,${encodeURIComponent(p.qr)}">` : ''}<small>${esc(p.url)}</small>`).join('') : '<p class="msg">PC の黒い窓を閉じ、pc フォルダの start_phone.bat で起動し直すと、ここに QR コードが出ます。</p>'}<p class="msg">外出先では、結果の「その他」→「ファイルに書き出す」でファイルにし、スマホで公開ページの「PC計算」から開きます。</p></details>`;
   }
-  let first = true, jobs = [], now = 'res', pickA = null, pickB = null, tok = 0;
+  let lost = false, first = true, jobs = [], now = 'res', pickA = null, pickB = null, tok = 0;
   const $ = s => D.querySelector(s), msg = s => { $('#pcMsg').textContent = s; }, view = rep => { $('#pcMain').hidden = rep; $('#pcRep').hidden = !rep; D.scrollTop = 0; };
   const line = t => t.state === 'ok' ? `${t.lap.toFixed(2)} 秒` : t.state === 'ng' ? (/はみ出した/.test(t.why) ? 'はみ出し' : '走り切れず') : t.state === 'run' ? `${Math.round(t.p * 100)}%` : '待ち';
   const lapOf = m => RUNS.includes(m.kind || 'lap14') && m.best != null ? m.tries[m.best].lap : null;
@@ -280,7 +283,7 @@ export async function initPc(api) {
   async function list() {
     clearTimeout(timer); if (!D.open) return;
     try {
-      const J = jobs = await call(''); if (first) { first = false; if (!J.length && !mine.length && !now2 && now === 'res' && info) tab('ask'); }
+      const J = jobs = await call(''); if (lost) { lost = false; msg(''); } if (first) { first = false; if (!J.length && !mine.length && !now2 && now === 'res' && info) tab('ask'); }
       const opened = new Set([...D.querySelectorAll('#pcList details[open]')].map(e => e.dataset.d)), keepOpen = d => `data-d="${esc(d)}"${opened.has(d) ? ' open' : ''}`, ok = m => m.best != null, kept = m => !info || m.saved || m.picked;
       const names = new Map([...D.querySelectorAll('#pcList [data-nm]')].map(e => [e.dataset.nm, e.value])), focus = document.activeElement?.dataset?.nm, b = (x, m, t, c = '') => `<button class="btn${c}" data-x="${x}" data-id="${esc(m.id)}">${t}</button>`;
       const rename = m => `<label class="pcR" style="flex:1 1 100%"><input class="inp" data-nm="${esc(m.id)}" maxlength="60" aria-label="名前" style="flex:1;width:auto;min-height:40px" value="${esc(names.get(m.id) ?? m.title ?? m.name)}">${b('name', m, '名前を変える')}</label>`;
@@ -299,7 +302,7 @@ export async function initPc(api) {
       $('#pcList').innerHTML = (fresh.length ? `<div class="pcH"><small>いまの結果（保存していません）</small>${fresh.map(big).join('')}<p class="msg">保存しないと、次に計算したときに一覧から消えます。</p></div>` : '') + `<h4>保存した結果${saved.length ? `（${saved.length}）` : ''}</h4>` + (saved.map(item).join('') || `<p class="msg">まだありません。残したい結果の「保存する」を押すと、ここに出ます。</p>`);
       if (focus) $(`[data-nm="${focus}"]`)?.focus();
       if (J.some(m => m.state === 'run')) timer = setTimeout(list, 1500);
-    } catch (e) { msg('PC につながりません：' + e.message); timer = setTimeout(list, 5000); }
+    } catch (e) { lost = true; msg('PC につながりません。つながるまで、自動で試し続けます（スマホの Tailscale と電波を見てください）'); timer = setTimeout(list, 5000); }
   }
   const tab = t => { now = t; for (const [k] of T3) { $({ res: '#pcRes', dif: '#pcDif', ask: '#pcAsk' }[k]).hidden = k !== t; $(`[data-t=${k}]`).setAttribute('aria-selected', k === t); } if (t === 'ask') ask(); if (t === 'dif') dif(); };
   const show = (t = now) => { view(false); if (!D.open) D.showModal(); msg(''); tab(t); return list(); };
@@ -359,6 +362,7 @@ export async function initPc(api) {
     if (a === 'close') return D.close(); if (a === 'back') return view(false);
     if (a === 'tab') { msg(''); tab(b.dataset.t); return a && b.dataset.t === 'res' ? list() : undefined; }
     if (a === 'dif') { pickA = id; pickB = null; D.scrollTop = 0; return tab('dif'); }
+    if (a === 'again') { b.disabled = true; msg('PC を呼んでいます…'); try { if (await ping()) return location.reload(); msg('PC から返事がありません'); } catch (x) { msg('まだつながりません。電波と Tailscale を見てください'); } b.disabled = false; return; }
     if (a === 'file') return $('#pcFile').click();
     b.disabled = true;
     try {
