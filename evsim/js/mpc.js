@@ -51,7 +51,7 @@ export function createMPC(P, S, T, path, prof, wrap) {
       J += (CFG.ke * e * e * (.5 + w) + CFG.kh * eh * eh) * dt;
       // 道からのはみ出し（中心線からの距離で判定。T と path の点の数が同じ前提）
       const ti = Math.min(ip2, T.N - 1), off = Math.abs((x - T.X[ti]) * T.NX[ti] + (y - T.Y[ti]) * T.NY[ti]), hw = T.HWa ? T.HWa[ti] : 6;
-      const lim = CFG.edge === 'old' || T.open ? hw - half - .2 : hw + (T.kerb ?? 0) - half - CFG.eg; if (off > lim) J += 200 * (off - lim) ** 2 * dt;   // 車体の端が道の端の 0.2 m 手前を越えたら大きく罰する
+      const lim = Math.max(path.lock ? Math.abs(path.e[ti]) : 0, CFG.edge === 'old' || T.open ? hw - half - .2 : hw + (T.kerb ?? 0) - half - CFG.eg); if (off > lim) J += 200 * (off - lim) ** 2 * dt;   // 車体の端が道の端の 0.2 m 手前を越えたら大きく罰する。切れ角に合わせて道の外まで使うライン（track.js の lockLine、2026-12-27）では、ラインより外だけを罰する
     }
     M.last = { x, y, psi, vy, r };
     return J + (cl ? 0 : CFG.kd * (dc - M.delta) ** 2);

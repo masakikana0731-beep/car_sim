@@ -2,9 +2,11 @@
 // ワールド座標は x 東・y 北（m）。元データは y が南向きなので、読み込み時に y を反転する。
 import { CTRL, START_PT, CORNER_NAMES, OKZ, KURA, KURA_Z5, OKZ8, KURA_RDCL, KURA_SURF, OKA_GSIW } from './trackdata.js';
 import { G, roadLoad } from './mass.js';
-import { driveForceMax, driveMassEq } from './physics.js';
+import { driveForceMax, driveMassEq, dcMax } from './physics.js';
 import { driveAxles } from './spec.js';
 import { buildGGV } from './ggv.js';
+import { brakeOnRough, lockCurve, lockSpeed } from './roughcal.js';
+import { SURF_CLASS } from './roughness.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const flip = p => [p[0], -p[1]];
 
@@ -142,6 +144,10 @@ export function speedProfile(T, path, S, d, opt = {}) {
       else if (VTOP * VTOP * k > gg.ayMax(VTOP) * lm * mi) { let lo = 0, hi = VTOP; for (let it = 0; it < 30; it++) { const x = (lo + hi) / 2; x * x * k <= gg.ayMax(x) * lm * mi ? lo = x : hi = x; } u = lo; } } V[i] = u; continue; }
     const ml = pace ? Math.min(1, mi * v.fr * .8 / MUG) : mi, den = k - MUG * ml * cA; V[i] = k > 1e-5 && den > 0 ? Math.min(VTOP, Math.sqrt(aLat0 * ml / den)) : VTOP;
   }
+  // 切れ角の限界（2026-12-27）：最大舵角に近い曲がりでは、速いほど前輪のすべりの分だけ曲がりがゆるくなり、ラインの上を走れない。物理で測った
+  //  「最大舵角で回れる曲がり」（roughcal.js の lockCurve）が足りる速さまでに抑える。最小回転半径に近い曲がりがない車・コースでは試験もせず、何も変えない。veh.lineLock＝'off' で従来
+  if (gg && v.lineLock !== 'off' && path.lock) { const kn = LOCK.near / minRadius(v, d); let tab = null;
+    for (let i = 0; i < N; i++) { const k = Math.abs(K[i]); if (k > kn) V[i] = Math.min(V[i], LOCK.ks * lockSpeed(tab ??= lockCurve(S), k * LOCK.kv)); } }
   // 縦の曲率（2026-12-10）：峠の頂上（凸）では v²·κv だけ車が軽くなり、グリップが減る（物理側は A3 で入っていたが計画には入っていなかった）。
   //  凸のところは、軽くなっても荷重が CREST（5割）残る速さまで。そのうえでグリップを荷重の割合で減らす。凹（谷）は増やさない。v.vert='old'・v.planCrest='off' で従来
   if (!pace && T.Zs && v.vert !== 'old' && v.planCrest !== 'off') {
@@ -154,6 +160,10 @@ export function speedProfile(T, path, S, d, opt = {}) {
     mu = i => mu0(i) * NF[i];
   }
   if (opt.v0At != null) V[opt.v0At] = .5;
+  // 荒れた路面でのブレーキの効き（2026-12-27、roughcal.js）：凹凸を入れて走る開いた道で、限界線図の減速の上限に物理で測った比を掛ける。サーキットは
+  //  なめらかで、グリップの値もそこで合わせてあるので掛けない。veh.planRough＝'off' で従来
+  let kB = null; if (gg && T.open && v.planRough !== 'off' && v.rough !== 'off' && (opt.rough ?? 'iso') !== 'off') { const raw = Float64Array.from({ length: N }, (_, i) => brakeOnRough(S, SURF_CLASS[T.SURF?.[i]] || 'B'));
+    kB = Float64Array.from(raw, (_, i) => { let a = 0; for (let o = -10; o <= 10; o++) a += raw[clamp(i + o, 0, N - 1)]; return a / 21; }); }
   const nx = i => T.open ? Math.min(i + 1, N - 1) : (i + 1) % N;
   // 2026-12-17 夕：コーナーの入口では、曲がりがきつくなっていくぶん車の向きを変える速さ（ヨーレート r＝u·κ）を上げる力が要る：r の増え方 ṙ＝u²·dκ/ds − κ·（減速）。
   //  この力（Iz·ṙ）は前輪の横力でまかなうので、前輪には横G に Iz·ṙ／(m·b) を足した分の横の力が要る（b：重心から後軸まで）。g-g-v（準静的）はこれを入れておらず、
@@ -170,7 +180,7 @@ export function speedProfile(T, path, S, d, opt = {}) {
   const yawR = v.planYaw === 'off' || v.planYaw === 'entry' || !d.Iz ? 0 : d.Iz / (m * (v.L / 1000) * (1 - d.front / 100));
   const yawF = yawR > 0 ? yawI : 0;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); let ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + roadLoad(v, vn, m) / m + G * gs(i)); if (gg && yawI > 0) { const rd = vn * vn * Kd(i) - Math.abs(K[i]) * ab; if (rd > 0) ab = Math.min(ab, Math.max(.3, BRK_EFF * mi * gg.bxMax(vn, (ay + rd * yawI) / lm / mi) + G * gs(i))); }
+    for (let i = N - 1; i >= 0; i--) { if (T.open && i === N - 1) continue; const vn = V[nx(i)], mi = mu(i), ay = vn * vn * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(vn) * mi)); let ab = pace ? Math.min(ABRK, Math.max(.3, mi * v.fr * G * .8)) : gg ? Math.max(.3, BRK_EFF * (kB ? kB[i] : 1) * mi * gg.bxMax(vn, ay / lm / mi) + G * gs(i)) : Math.max(.3, ABRK * mi * dn(vn) * Math.sqrt(1 - use * use) + roadLoad(v, vn, m) / m + G * gs(i)); if (gg && yawI > 0) { const rd = vn * vn * Kd(i) - Math.abs(K[i]) * ab; if (rd > 0) ab = Math.min(ab, Math.max(.3, BRK_EFF * (kB ? kB[i] : 1) * mi * gg.bxMax(vn, (ay + rd * yawI) / lm / mi) + G * gs(i))); }
       V[i] = Math.min(V[i], Math.sqrt(vn * vn + 2 * ab * dsl[i])); }
     for (let i = 0; i < N; i++) { if (T.open && i === N - 1) continue; const u = V[i], j = nx(i), mi = mu(i), ay = u * u * Math.abs(K[i]), use = Math.min(1, ay / (aLatU(u) * mi)); let ae = (gg ? Math.max(.2, mi * gg.axMax(u, ay / lm / mi)) : Math.max(.2, (Math.min(aeMax(u), traction * mi * dn(u)) - .6 * v.CdA * u * u / m) * Math.sqrt(1 - use * use))) - G * gs(i); if (pace) ae = Math.min(pace.acc, ae);
       if (gg && yawR > 0) { const rd = u * u * Kd(i) + Math.abs(K[i]) * Math.max(0, ae), ye = rd < 0 && drv[1] ? -rd * yawR : rd > 0 && drv[0] ? rd * yawF : 0;
@@ -369,11 +379,72 @@ export function lineFor(T, v) {
   T.lines ??= {};
   return T.lines[key] ??= racingLine(T, T.HWa.map(h => Math.max(h - mo, 0)), T.HWa.map(h => Math.max(h - mi, 0)));
 }
+// 車の切れ角で回れるライン（2026-12-27）：最小曲率・山を低くするラインは車の最小回転半径を知らず、暗峠のヘアピン（約 2320 m）で中心線の内側いっぱいを
+//  半径 6.7 m ほどで回るラインを作っていた。F2004（切れ角の上限 18.5°、重心の最小回転半径 9.2 m）と Formula E（20.2°、8.2 m）は、どんなに遅くてもこの上は走れず、
+//  最大舵角のまま外へ出ていた。ここでは、曲がりがその車の最小回転半径（× LOCK.k の余裕）を越えるところだけ、手前と先の道幅も使って曲がりを広げ直す。
+//  道幅に収まる形がなければ、端の余裕を LOCK.dw ずつゆるめて、曲がれる形のうち一番はみ出しの少ないものにする（はみ出す分は T の道幅と比べた量としてそのまま出る）。
+//  足りている車（越えるところがない車）のラインはまったく変えない。veh.lineLock＝'off' で従来
+export const LOCK = { k: .94, ext: 70, ws: .05, we: 1, its: 60, near: .5, kv: 1, ks: .75 };
+export const minRadius = (v, d) => { const L = v.L / 1000, R = L / Math.tan(dcMax(v)); return Math.hypot(R, L - d.xcg / 1000); };   // 最大舵角での重心の回転半径 [m]（すべりなし）
+function lockLine(T, path, v, d) {
+  const N = T.N, kl = LOCK.k / minRadius(v, d), w = i => T.open ? clamp(i, 0, N - 1) : (i + N) % N;
+  if (!path.e) return path;
+  const kapE = (e, i) => { const a = w(i - 1), c = w(i + 1), x0 = T.X[a] + T.NX[a] * e(a), y0 = T.Y[a] + T.NY[a] * e(a), x1 = T.X[i] + T.NX[i] * e(i), y1 = T.Y[i] + T.NY[i] * e(i), x2 = T.X[c] + T.NX[c] * e(c), y2 = T.Y[c] + T.NY[c] * e(c);
+    const ax = x1 - x0, ay = y1 - y0, bx = x2 - x1, by = y2 - y1; return 2 * (ax * by - ay * bx) / ((Math.hypot(ax, ay) * Math.hypot(bx, by) * Math.hypot(x2 - x0, y2 - y0)) || 1); };
+  const E = Float64Array.from(path.e), bad = []; for (let i = 0; i < N; i++) if (Math.abs(kapE(j => E[j], i)) > kl) bad.push(i);
+  if (!bad.length) return path;
+  const M = Math.round(LOCK.ext / T.ds), seg = []; for (const i of bad) { const q = seg.at(-1); if (q && i - M <= q[1]) q[1] = i + M; else seg.push([i - M, i + M]); }
+  const over = [];
+  for (const [a0, b0] of seg) {
+    const a = T.open ? Math.max(a0, 1) : a0, b = T.open ? Math.min(b0, N - 2) : b0, n = b - a + 1, id = k => w(a + k);
+    const lim = Float64Array.from({ length: n }, (_, k) => Math.max(Math.abs(path.e[id(k)]), T.HWa[id(k)] - KM, 0));   // 端の余裕は元のラインと同じ
+    const x = Float64Array.from({ length: n }, (_, k) => E[id(k)]), get = j => { const k = ((j - a) % N + N) % N; return k < n ? x[k] : E[j]; };
+    // 減らすもの（2乗和）：曲がりの越え（重い）、端の余裕の越えの2乗（大きい越えほど重くして、いちばん大きいはみ出しを下げる）、曲がりの変化（軽い）。
+    //  曲がり κ_i は両隣のずれだけで決まるので帯行列。レーベンバーグ・マーカート法。端の重みを軽くしていき、曲がりが収まったところで止める
+    const K0 = new Float64Array(n), fix = k => k < 2 || k > n - 3, WK = 60 / kl;
+    const eval_ = we => { let J = 0; for (let k = 1; k < n - 1; k++) K0[k] = kapE(get, id(k)); for (let k = 1; k < n - 1; k++) { const c = Math.max(0, Math.abs(K0[k]) - kl * .995) * WK, f = Math.max(0, Math.abs(x[k]) - lim[k]), q = we * f * f, r = k < n - 2 ? LOCK.ws / kl * (K0[k + 1] - K0[k]) : 0; J += c * c + q * q + r * r; } return J; };
+    let ok = false;
+    for (let we = LOCK.we; we > LOCK.we * 1e-4 && !ok; we *= .5) {
+      let lam = 1e-3, J0 = eval_(we);
+      for (let it = 0; it < LOCK.its; it++) {
+        const H = Array.from({ length: n }, () => new Float64Array(9)), g = new Float64Array(n), h = 1e-5, D = [];
+        for (let k = 0; k < n; k++) { const r = [0, 0, 0]; if (k > 0 && k < n - 1) for (let o = -1; o <= 1; o++) { const q = k + o; if (fix(q)) continue; const s = x[q]; x[q] = s + h; r[o + 1] = (kapE(get, id(k)) - K0[k]) / h; x[q] = s; } D.push(r); }
+        const add = (r, i0, dv) => { for (let p = 0; p < dv.length; p++) if (dv[p]) { g[i0 + p] += r * dv[p]; for (let q = 0; q < dv.length; q++) H[i0 + p][4 + q - p] += dv[p] * dv[q]; } };
+        for (let k = 1; k < n - 1; k++) {
+          const sg = Math.sign(K0[k]), c = Math.abs(K0[k]) - kl * .995; if (c > 0) add(c * WK, k - 1, D[k].map(v => v * WK * sg));
+          if (k < n - 2) { const q = LOCK.ws / kl; add(q * (K0[k + 1] - K0[k]), k - 1, [-D[k][0], D[k + 1][0] - D[k][1], D[k + 1][1] - D[k][2], D[k + 1][2]].map(v => v * q)); }
+          const f = Math.abs(x[k]) - lim[k]; if (f > 0 && !fix(k)) add(we * f * f, k, [2 * we * f * Math.sign(x[k])]);
+        }
+        let done = true;
+        for (let t = 0; t < 8; t++) {
+          const Hl = H.map(r => { const q = Float64Array.from(r); q[4] += lam * (q[4] + 1e-3) + 1e-9; return q; }), dx = solveBand(Hl, g), x0 = Float64Array.from(x); let mx = 0;
+          for (let k = 0; k < n; k++) if (!fix(k)) { const s = clamp(-dx[k], -.6, .6); x[k] += s; mx = Math.max(mx, Math.abs(s)); }
+          const J1 = eval_(we); if (J1 < J0) { done = J0 - J1 < 1e-5 * J0 || mx < 1e-3; J0 = J1; lam = Math.max(lam / 5, 1e-7); break; } x.set(x0); lam *= 6; eval_(we);
+        }
+        if (done) break;
+      }
+      ok = true; for (let k = 1; k < n - 1; k++) if (Math.abs(K0[k]) > kl * 1.01) { ok = false; break; }
+    }
+    let dw = 0; for (let k = 0; k < n; k++) dw = Math.max(dw, Math.abs(x[k]) - lim[k]);
+    for (let k = 0; k < n; k++) E[id(k)] = x[k];
+    over.push({ s: (id(n >> 1) - T.startI) * T.ds, dw, ok });
+  }
+  const X = new Float64Array(N), Y = new Float64Array(N); for (let i = 0; i < N; i++) { X[i] = T.X[i] + T.NX[i] * E[i]; Y[i] = T.Y[i] + T.NY[i] * E[i]; }
+  return { X, Y, e: E, lock: over };
+}
+// 帯（±4）の対称正定値の連立一次方程式 H·x＝g（コレスキー分解）
+function solveBand(H, g) {
+  const n = g.length, L = H.map(r => Float64Array.from(r)), x = Float64Array.from(g);
+  for (let i = 0; i < n; i++) for (let j = Math.max(0, i - 4); j <= i; j++) { let s = H[i][4 + j - i]; for (let k = Math.max(0, i - 4, j - 4); k < j; k++) s -= L[i][4 + k - i] * L[j][4 + k - j]; L[i][4 + j - i] = i === j ? Math.sqrt(Math.max(s, 1e-12)) : s / L[j][4]; }
+  for (let i = 0; i < n; i++) { for (let k = Math.max(0, i - 4); k < i; k++) x[i] -= L[i][4 + k - i] * x[k]; x[i] /= L[i][4]; }
+  for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k <= Math.min(n - 1, i + 4); k++) x[i] -= L[k][4 + i - k] * x[k]; x[i] /= L[i][4]; }
+  return x;
+}
 export function coursePlan(cid, S, d, opt = {}) {
-  const C = COURSES.find(c => c.id === cid), T = getTrack(C.track), path = C.line === 'line' ? lineFor(T, S.veh) : T[C.line];
+  const C = COURSES.find(c => c.id === cid), T = getTrack(C.track), path0 = C.line === 'line' ? lineFor(T, S.veh) : T[C.line], path = S.veh.lineLock === 'off' || C.line !== 'line' ? path0 : lockLine(T, path0, S.veh, d);
   const pace = C.pace ? { ...C.pace, vtop: C.pace.vtop / 3.6 } : null;
   const tb = SURF_MU[opt.road || 'dry'] || SURF_MU.dry, MU = Float64Array.from(T.SURF, k => tb[k] ?? 1);
-  const po = { limit: C.mode === 'limit', pace, v0At: T.open ? T.startI : null, latMul: !pace && opt.latMul ? opt.latMul : 1, mu: MU };
+  const po = { limit: C.mode === 'limit', pace, v0At: T.open ? T.startI : null, latMul: !pace && opt.latMul ? opt.latMul : 1, mu: MU, rough: opt.rough };
   let prof = speedProfile(T, path, S, d, po);
   // 雨（2026-12-11、ext.js）：計画の速度での濡れた路面のμ（水膜・速度・ハイドロプレーニング）を掛けて計画し直す（6回、速度を半分ずつ寄せる）
   const wx = wxOf(S.veh);
