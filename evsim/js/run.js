@@ -283,7 +283,7 @@ function logStep(R) {
     res.Pmax = Math.max(res.Pmax, P.Pel / 1000); res.Pregen = Math.min(res.Pregen, P.Pel / 1000);
   }
   const s = R.kind === 'course' ? R.sAlong() : P.dist;
-  R.log.push({ t: R.t, s, v: P.u * 3.6, thr: P.o.thr, brk: P.o.brk, ay: P.ay / G, ax: P.ax / G, beta, roll: P.phi / DEG, pitch: P.th / DEG, delta: P.delta / DEG, Pel: P.Pel / 1000, gear: P.gear, use: Math.max(...P.use), x: P.x, y: P.y, psi: P.psi, z: R.kind === 'course' ? R.zNow() : 0, FxF: (P.TdAx?.[0] || 0) / P.R, FxR: (P.TdAx?.[1] || 0) / P.R, sinG: P.sinG || 0, off: R.kind === 'course' ? X.off : 0, ti: R.kind === 'course' ? X.ti : 0, abs: P.absNow, tcs: P.tcsNow, esc: P.escNow, Fz: P.Fz.map(f => f / G), jn, meas , ...(P.therm ? { Tj: Math.max(P.therm.Tj[0], P.therm.Tj[1]), Tw: Math.max(P.therm.Tw[0], P.therm.Tw[1]), Tc: P.therm.Tc, Tb: P.therm.Tb, der: Math.min(P.therm.der[0], P.therm.der[1]) * P.therm.derB } : {}), ...(P.ext?.it ? { rpm: P.rpm, rpmW: P.rpmW, Tq: P.Tcrank, lock: P.tmLock, ic: iceLogFields(P.ext.it) } : {}) });
+  R.log.push({ t: R.t, s, v: P.u * 3.6, thr: P.o.thr, brk: P.o.brk, ay: P.ay / G, ax: P.ax / G, beta, roll: P.phi / DEG, pitch: P.th / DEG, delta: P.delta / DEG, Pel: P.Pel / 1000, gear: P.gear, use: Math.max(...P.use), x: P.x, y: P.y, psi: P.psi, z: R.kind === 'course' ? R.zNow() : 0, FxF: (P.TdAx?.[0] || 0) / P.R, FxR: (P.TdAx?.[1] || 0) / P.R, sinG: P.sinG || 0, off: R.kind === 'course' ? X.off : 0, ti: R.kind === 'course' ? X.ti : 0, abs: P.absNow, tcs: P.tcsNow, esc: P.escNow, Fz: P.Fz.map(f => f / G), jn, meas, ...(P.ext?.ty && P.ext.br ? { Es: [...P.ext.ty.Ex], Eb: [...P.ext.br.Q] } : {}), ...(P.therm ? { Tj: Math.max(P.therm.Tj[0], P.therm.Tj[1]), Tw: Math.max(P.therm.Tw[0], P.therm.Tw[1]), Tc: P.therm.Tc, Tb: P.therm.Tb, der: Math.min(P.therm.der[0], P.therm.der[1]) * P.therm.derB } : {}), ...(P.ext?.it ? { rpm: P.rpm, rpmW: P.rpmW, Tq: P.Tcrank, lock: P.tmLock, ic: iceLogFields(P.ext.it) } : {}) });
 }
 // コースのスタートからの距離（m）。閉じたコースはコントロールラインからの距離
 function installCourse(R) {
@@ -297,7 +297,7 @@ export function tick(R, dt) {
   if (R.kind === 'course' && !R.sAlong) installCourse(R);
   const n = Math.max(1, Math.round(dt / DT)), h = dt / n, P = R.P;
   for (let k = 0; k < n; k++) {
-    const o = R.driver(h); step(P, h, o, R.env); R.t += h;
+    if (R.feed) R.feed(h); else { const o = R.driver(h); step(P, h, o, R.env); } R.t += h;   // R.feed：PC で計算した記録の再生（pcview.js、2027-01-01）。なければ従来どおり
     if (R.kind === 'course') courseTiming(R);
     if (R.t >= R.nextLog) { logStep(R); R.nextLog += .05; }
     if (R.finished) break;

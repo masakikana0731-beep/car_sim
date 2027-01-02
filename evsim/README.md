@@ -17,6 +17,8 @@ python -m http.server 8766 --directory evsim
 - Three.js 0.160.0 は、元のツールと同じく jsdelivr から読み込みます（ネット接続が必要です）。
 - 保存先は localStorage のキー `evsim.v1` です。初回だけ、元ツールの `evlayout.v1` があれば読み込みます。
 
+PC の Python で重い計算をして同じ画面で見る方法は [pc/README.md](pc/README.md)。
+
 ## できること
 
 1. **3Dレイアウト**：元ツールの機能はすべてそのまま使えます（部品配置、干渉、車両運動、車両設定）。
@@ -396,6 +398,7 @@ python -m http.server 8766 --directory evsim
 | `js/scenery.js` | コース周り（縁石・白線・ガードレール・木・地面、`buildScenery`）。路面の位置・幅・高さ以外は見た目のための推定 |
 | `js/nature.js` | 新しい景色の部品（2026-12-24）：色の仕上げ、描いた木（遠くは板1枚、峠の道ぎわは葉の板を立体に並べる）、遠くの山と雲、草地。`look.js` と `scenery.js` から使う。「画質」の「新しい景色」を外すと使わない |
 | `js/shade.js` | 光と影の作り込み（2026-12-28）：木の影、物のきわの陰り（「高」だけ）、車体に映る並木、道ばたの草、路面のむらとひび。`look.js` と `scenery.js` から使う。「画質」の「光と影の作り込み」を外すと使わない |
+| `js/xray.js` | 透視ビュー（2026-12-29、`createXray`）：透けた車体の中のモーター・タイヤの動きと温度の小窓。`run.P` を読むだけ。温度は推定のモデルの値で、計算していない部品は灰色。モーターの中身とエンジンまわりは模式図。描くのは最大 約30回/秒（「軽い」は約20回/秒）、動画には入らない。実車・透視・ログの入り切りと、境目のつまみ（大きさ）もここ |
 | `js/movie.js` | 走行の動画書き出し（`createMovie`、WebCodecs＋Mediabunny 1.66.5 を CDN から読む。MPL-2.0） |
 
 `index.html` の変更箇所（合流用）：import 4行、`look` と `movie` の作成、`buildVehicle` の車輪、`buildShell`、`applyBody`、`buildCourse`、`buildGhost`、`setCam`、`startSim`／`stopSim` の表示切替、`preDraw`／`loop`、`resize`、「動画にする」ボタン、「姿勢の誇張表示」（`#sEx`）の廃止。`js/mobile.js` は「動画」ボタンの追加だけ。変更前の版は `render-ideas/before-2026-12-22/`。

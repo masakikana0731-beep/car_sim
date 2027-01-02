@@ -1,0 +1,23 @@
+# 14自由度の走行は numpy だけで動く。下の3つは最短ラップ（casadi）と電池（pybamm・CoolProp）に使う。確かめた版：2027-01-01
+numpy>=2.0
+scipy>=1.14
+casadi>=3.7
+pybamm>=26.0
+CoolProp>=7.0
+segno>=1.6          # スマホ用の QR コード
+rainflow>=3.2
+fatpack>=0.7
+optuna>=4.0
+nodejs-wheel-binaries>=22   # 自動探索が使う Node.js（PC に入っていれば、そちらを使う）
+cantera>=3.1
+meteostat>=2.0,<3
+do-mpc>=5.0
+control>=0.10
+sympy>=1.12
+motulator>=0.32
+shapely>=2.0
+pydantic>=2
+pint>=0.24
+pillow
+numba>=0.61
+pyarrow
